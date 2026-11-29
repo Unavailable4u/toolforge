@@ -139,6 +139,10 @@ import it, and a test keeps it that way. [docs/ARCHITECTURE.md](docs/ARCHITECTUR
 What ToolForge does not do, or does less well than this page might suggest, is in [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md). Read it before
 relying on a tool the system has verified: the container is the security boundary, the gates are evidence, and neither is proof.
 
+[SECURITY.md](SECURITY.md) is the threat model: what is protected, from whom, what is promised (each promise names the test that proves it) and
+what is not. It also says how to report a problem. Other reference pages: [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md),
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md), [docs/doctor.md](docs/doctor.md), and the [changelog](CHANGELOG.md).
+
 ## Repository map
 
 ```
@@ -148,9 +152,10 @@ examples/toolpacks/   reference tool packages
 bench/                the benchmark and its task set
 demo/                 the scripted demo, its transcripts and its committed recording
 deploy/, docker-compose.yml   the container image and the one-command startup
-scripts/              guide checker, cover and slide builders, and the website build
+scripts/              guide checker, cover and slide builders, the website build, the compose smoke run
 site/                 the static website (source, data and build output)
 docs/                 reference pages; docs/guide/ is the build plan
+SECURITY.md, CHANGELOG.md   the threat model and the release history
 third_party/minilocker  pinned git submodule (external dependency, never copied)
 ```
 
@@ -159,7 +164,7 @@ third_party/minilocker  pinned git submodule (external dependency, never copied)
 A static landing site is built from `site/` and published to GitHub Pages; it makes no network request and every number on it comes from a
 results file or says "Not measured yet". `python scripts/build_site.py` builds it into `site/dist`, and [docs/SITE.md](docs/SITE.md) covers
 previewing, editing the copy, refreshing the evidence and deploying. The page includes a twelve-step
-[guided tour](docs/SITE.md#tour) that plays the events of a recorded demo run. The final pass is patch P21.
+[guided tour](docs/SITE.md#tour) that plays the events of a recorded demo run. Release steps are in [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Working on this repository with an AI agent
 

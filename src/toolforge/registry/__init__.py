@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from toolforge.errors import RegistryError
+from toolforge.errors import RegistryError, brief
 from toolforge.registry import health, lifecycle, search, sessions
 from toolforge.registry.db import (
     GATE_STATUSES,
@@ -106,7 +106,9 @@ def _json_text(value: Any) -> str:
     try:
         return json.dumps(value, sort_keys=True, ensure_ascii=True, allow_nan=False)
     except (TypeError, ValueError) as exc:
-        raise RegistryError(f"the value is not plain JSON ({exc})", code="invalid_value") from None
+        raise RegistryError(
+            f"the value is not plain JSON ({brief(exc, 120)})", code="invalid_value"
+        ) from None
 
 
 class Registry:
@@ -296,7 +298,7 @@ class Registry:
             if isinstance(target, str) and "@" not in target and self.get_tool(target) is not None:
                 return Stats(uses=0, recent_calls=0, success_rate=None)  # a known tool with no active version
             raise RegistryError(
-                f"no such tool or version: {target!r}",
+                f"no such tool or version: {brief(target, 80)!r}",
                 code="unknown_version",
                 hint="use a version id, name@version or a tool name",
             )

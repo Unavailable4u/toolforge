@@ -34,7 +34,7 @@ from typing import Any
 
 from toolforge import textsafety
 from toolforge.config import RUNTIME_IMAGE, Settings
-from toolforge.errors import SandboxError, SandboxUnavailable
+from toolforge.errors import SandboxError, SandboxUnavailable, brief
 from toolforge.ledger import ToolforgeLedger
 from toolforge.sandbox import _ml_path
 from toolforge.sandbox.base import (
@@ -303,7 +303,7 @@ class MiniLockerHandle(ContextHandle):
                 else f"exit {result.exit_code}: {textsafety.sanitize(result.stderr, max_chars=200)!r}"
             )
             raise SandboxError(
-                f"could not write {target} into the sandbox ({why})",
+                f"could not write {target} into the sandbox ({brief(why, 240)})",
                 hint="the workspace is a size-capped tmpfs; check the file size against workspace_mb",
             )
 
@@ -327,7 +327,7 @@ class MiniLockerHandle(ContextHandle):
         try:
             return bytes(self._snapshot.capture(self._box))
         except self._snapshot.SnapshotError as exc:
-            raise SandboxError(f"could not freeze the workspace: {exc}") from exc
+            raise SandboxError(f"could not freeze the workspace: {brief(exc)}") from exc
 
     def thaw(self, blob: bytes) -> None:
         self._check_usable()
@@ -336,7 +336,7 @@ class MiniLockerHandle(ContextHandle):
         try:
             self._snapshot.restore(self._box, bytes(blob))  # raises unless tar exited 0 within its timeout
         except self._snapshot.SnapshotError as exc:
-            raise SandboxError(f"could not restore the workspace: {exc}") from exc
+            raise SandboxError(f"could not restore the workspace: {brief(exc)}") from exc
         if getattr(self._box, "dead", False):
             raise SandboxError("the sandbox was killed while the workspace was restored")
 
@@ -531,6 +531,6 @@ class MiniLockerRunner:
                 e["payload"].get("reason") for e in handle._ledger.events if e["type"] == "canary.unavailable"
             ]
             raise SandboxUnavailable(  # `open` destroys the box and records why
-                f"decoy credentials were requested but could not be planted ({reasons[-1] if reasons else 'unknown reason'})",
+                f"decoy credentials were requested but could not be planted ({brief(reasons[-1] if reasons else 'unknown reason', 120)})",
                 hint="run `toolforge doctor`",
             )

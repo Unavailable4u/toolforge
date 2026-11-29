@@ -50,7 +50,7 @@ from pydantic import ValidationError as PydanticValidationError
 
 from toolforge import __version__, textsafety
 from toolforge import ledger as ledger_io
-from toolforge.errors import ProvenanceError, ToolForgeError, ToolNotRunnable
+from toolforge.errors import ProvenanceError, ToolForgeError, ToolNotRunnable, brief
 from toolforge.models.package import NAME_PATTERN, ToolPackage
 from toolforge.packaging import MANIFEST_NAME, build_tar, check_rel_path, text_problem
 from toolforge.provenance import attest, keys
@@ -247,7 +247,7 @@ def check_ledger(events: list[dict[str, Any]], label: str, code_sha: str) -> str
     ok, message = ledger_io.verify_chain(events)
     if not ok:
         raise ProvenanceError(
-            f"the verification ledger does not verify: {message}",
+            f"the verification ledger does not verify: {brief(message, 160)}",
             code="ledger_chain_broken",
             hint="the ledger was edited, reordered or cut; do not import this bundle",
         )
@@ -282,7 +282,8 @@ def package_from_blob(manifest: dict[str, Any], blob: bytes) -> ToolPackage:
         repack_blob(blob)
     except ToolNotRunnable as exc:
         raise ProvenanceError(
-            f"the frozen package in the bundle cannot be used: {exc.message}", code="blob_unusable"
+            f"the frozen package in the bundle cannot be used: {brief(exc.message, 200)}",
+            code="blob_unusable",
         ) from None
     raw: dict[str, bytes] = {}
     try:
@@ -606,7 +607,7 @@ def select_verification_ledger(settings: Settings, label: str) -> tuple[Path, li
         events, problem = ledger_io.read_ledger(path)
         if problem is not None:
             raise ProvenanceError(
-                f"the verification ledger {path.name} of {label} cannot be read cleanly ({problem})",
+                f"the verification ledger {path.name} of {label} cannot be read cleanly ({brief(problem, 160)})",
                 code="ledger_invalid",
                 hint="do not edit ledger files; the version cannot be exported while its ledger is damaged",
             )
@@ -615,7 +616,7 @@ def select_verification_ledger(settings: Settings, label: str) -> tuple[Path, li
     raise ProvenanceError(
         f"{label} has no verification ledger on this machine, so there is no history to export",
         code="no_ledger",
-        hint=f"looked in {folder}; a version that was verified here has one",
+        hint=f"looked in ledgers/{folder.name}/ under $TOOLFORGE_HOME; a version that was verified here has one",
     )
 
 

@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from toolforge.errors import ToolForgeError
+from toolforge.errors import ToolForgeError, brief
 
 MANIFEST_NAME = "manifest.json"
 MAX_FILES = 40
@@ -272,7 +272,7 @@ def write_package_dir(dest: str | os.PathLike[str], manifest_text: str, files: M
         problem = check_rel_path(name)
         if problem is not None or not isinstance(text, str) or text_problem(text) is not None:
             raise ToolForgeError(
-                f"refusing to write {name!r}: {problem or 'its content is not text'}",
+                f"refusing to write {name!r}: {brief(problem or 'its content is not text', 160)}",
                 code="unsafe_path",
                 hint="packages hold plain relative paths and text content only",
             )

@@ -15,7 +15,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from toolforge.errors import LedgerError
+from toolforge.errors import LedgerError, brief
 from toolforge.sandbox import _ml_path
 
 OPERATOR_LEDGER = (
@@ -70,7 +70,7 @@ class ToolforgeLedger:
             )  # resumes the chain when the file already exists
         except ValueError as exc:  # json.JSONDecodeError is a ValueError
             raise LedgerError(
-                f"the ledger file {self.path} is not valid: {str(exc)[:120]}",
+                f"the ledger file {Path(self.path).name} is not valid: {brief(exc, 120)}",
                 hint="do not edit ledger files; move the damaged one aside and start a new run",
             ) from exc
 

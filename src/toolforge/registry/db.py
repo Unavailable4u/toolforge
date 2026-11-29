@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from toolforge.errors import RegistryError
+from toolforge.errors import RegistryError, brief
 
 log = logging.getLogger(__name__)
 
@@ -379,7 +379,7 @@ class Database:
                 conn.execute("BEGIN IMMEDIATE")
             except sqlite3.OperationalError as exc:
                 raise RegistryError(
-                    f"the registry database is busy or unavailable ({exc})",
+                    f"the registry database is busy or unavailable ({brief(exc, 120)})",
                     code="registry_busy",
                     hint="another ToolForge process may be holding a long write; retry in a moment",
                 ) from exc

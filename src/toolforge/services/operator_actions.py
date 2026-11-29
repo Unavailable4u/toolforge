@@ -52,7 +52,7 @@ from typing import Any
 
 from toolforge import ledger as ledger_mod
 from toolforge.config import Settings
-from toolforge.errors import IllegalTransition, LedgerError, RegistryError, ToolForgeError
+from toolforge.errors import IllegalTransition, LedgerError, RegistryError, ToolForgeError, brief
 from toolforge.registry import Registry, lifecycle
 from toolforge.services import approvals
 
@@ -605,7 +605,7 @@ def decide(
         if absent:
             raise IllegalTransition(
                 f"{record.label} needs a brokered secret for {', '.join(absent)} and none is configured here"
-                + (f" ({problem})" if problem else ""),
+                + (f" ({brief(problem, 160)})" if problem else ""),
                 code="broker_not_configured",
                 hint="export MINILOCKER_BROKER=<name>=<host> and MINILOCKER_BROKER_TOKEN_<NAME> in this shell, then approve again",
             )

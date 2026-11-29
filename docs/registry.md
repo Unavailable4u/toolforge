@@ -11,7 +11,8 @@ $TOOLFORGE_HOME/
 ```
 
 Look at it with `toolforge registry list` and `toolforge registry show <name>[@<version>]` (add `--json` for scripts). Both are
-read-only. A missing measurement is printed as "not measured", never as 0.
+read-only. A missing measurement is printed as "not measured", never as 0. `toolforge registry gc` is the one command here that deletes, and it
+deletes blob files only (see "Garbage collection").
 
 ## What is stored
 
@@ -77,6 +78,22 @@ no longer matches its address, so a damaged blob is never handed to a sandbox. A
 anything else is refused before any path is built. `attach_blob` records a blob on a version once, and only while the version is
 `submitted` or `verifying`.
 
+## Garbage collection
+
+`toolforge registry gc [--dry-run | --no-dry-run] [--older-than DAYS] [--json]` (`registry/gc.py`) removes blob files that nothing can run again:
+
+* the blob of a `rejected` version whose last change is older than `--older-than` days (default 30), unless any version that is not
+  rejected-and-old also names the same blob (blobs are content addressed, so identical packages share one file);
+* a blob that no version names (left by a crash between `put` and `attach_blob`), once the file is an hour old, so a package being frozen
+  at this moment is never taken;
+* stray `.tmp-*` files from an interrupted write, under the same hour.
+
+It never touches registry rows (a version keeps its `code_sha`, `blob_sha`, gate results and status), ledgers, approvals or call
+statistics, and never the blob of a version in any other status. A rejected version cannot be called, so nothing that ran is lost. It
+is a **dry run unless you pass `--no-dry-run`**: the dry run prints what would go and how many bytes, and changes nothing. After a real
+run, `registry show` still lists the version; only its frozen package is gone, and `blob_missing` is what asking for it would say.
+`tests/test_registry_gc.py` proves each rule with injected clocks.
+
 ## Search
 
 `registry.search(query, limit=5)` returns the best active tools, each with name, version, description, score, status, uses and
@@ -100,7 +117,7 @@ covers the last 50 calls and is `None` ("not measured") until there are at least
 * **Search without FTS5 is cruder.** If this SQLite has no FTS5 when the database is created, search falls back to counting the
   query words found in each tool (scores between 0 and 1, logged once). Scores from the two back ends are not comparable. A database
   created without FTS5 keeps using the fallback even if SQLite is upgraded later.
-* **Blobs are not inspected, capped or garbage collected.** The store trusts the caller for what the bytes are and how big they
-  may be (the build gate caps them in P06), and nothing deletes a blob.
+* **Blobs are not inspected or capped, and collection is manual.** The store trusts the caller for what the bytes are and how big they
+  may be (the build gate caps them in P06). Only `toolforge registry gc` deletes a blob, and nothing runs it for you.
 * **Local disk only.** SQLite's WAL mode does not work over network file systems. Writers wait at most 5 seconds for each other
   (across processes too) and then fail with `registry_busy`.

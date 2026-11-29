@@ -63,7 +63,7 @@ from pydantic import ValidationError as PydanticValidationError
 from toolforge import schemacheck, textsafety
 from toolforge.adapters import browser_plan
 from toolforge.config import Settings
-from toolforge.errors import RegistryError, SandboxError, SandboxUnavailable, ToolNotRunnable
+from toolforge.errors import RegistryError, SandboxError, SandboxUnavailable, ToolNotRunnable, brief
 from toolforge.ledger import OPERATOR_LEDGER
 from toolforge.models.package import ToolPackage, entry_file, json_problem
 from toolforge.models.results import CallError, CallResult
@@ -202,7 +202,7 @@ def parse_envelope(stdout: bytes, nonce: str) -> Envelope | None:
 
 def _unusable(reason: str) -> ToolNotRunnable:
     return ToolNotRunnable(
-        f"the frozen package cannot be used: {reason}",
+        f"the frozen package cannot be used: {brief(reason, 200)}",
         code="blob_unusable",
         hint="submit the tool again so it is frozen again; do not run this version",
     )
@@ -446,7 +446,7 @@ class ToolRunner:
         if not report.ok:
             first = report.issues[0]
             raise ToolNotRunnable(
-                f"the package is not valid ({len(report.issues)} problems; first: [{first.code}] {first.message})",
+                f"the package is not valid ({len(report.issues)} problems; first: [{first.code}] {brief(first.message, 200)})",
                 code="package_invalid",
                 hint="run `toolforge validate <dir>` and fix what it reports",
             )

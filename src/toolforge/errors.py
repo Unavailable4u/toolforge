@@ -5,6 +5,28 @@ Messages say what failed, why, and what to change (see docs/guide/01-conventions
 
 from __future__ import annotations
 
+import re
+
+_HEX_ID = re.compile(r"\b[0-9a-f]{12,64}\b")  # a Docker container, image or network id, or a digest
+_HOST_PATH = re.compile(
+    r"(?<![\w.:/-])/(?:home|Users|root|tmp|var|mnt|opt|etc|usr|srv|run|proc|sys)\b(?:/[^\s'\"):,;]*)?"
+)
+_WINDOWS_PATH = re.compile(r"\b[A-Za-z]:\\[^\s'\"]*")
+
+
+def brief(value: object, limit: int = 160) -> str:
+    """Text from somewhere else (an exception from Docker or SQLite, a validation message) made safe to put in an error message.
+
+    Control characters become spaces, Docker-style identifiers become `<id>`, host paths become `<path>`, whitespace collapses and the
+    result is at most `limit` characters. The audit in `tests/test_error_audit.py` requires every interpolated exception or untrusted
+    text in a `ToolForgeError` message to pass through this or through `textsafety.sanitize`.
+    """
+    text = value if isinstance(value, str) else str(value)
+    text = "".join(char if char.isprintable() else " " for char in text)
+    text = _HOST_PATH.sub("<path>", _WINDOWS_PATH.sub("<path>", _HEX_ID.sub("<id>", text)))
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1] + "\u2026"
+
 
 class ToolForgeError(Exception):
     """Base class for every expected failure."""

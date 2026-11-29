@@ -65,8 +65,9 @@ python scripts/build_site_data.py                         # writes site/data/res
 ```
 
 The committed snapshot holds no attack or benchmark result, because none is committed to the repository. It carries only the metadata of the
-recorded demo (`demo/recordings/main/`), which the script validates with `demo.recording.validate` first. That recording was made with the
-stand-in sandbox, which gives no isolation, and the [tour](#tour) says so next to its badge.
+recorded demo (`demo/recordings/main/`), which the script validates with `demo.recording.validate` first. That recording was made with a real
+Docker sandbox through MiniLocker, so G6 ran in it; G5 was skipped because no challenger model was configured, and the [tour](#tour) says so
+next to its badge.
 
 ## Tour
 

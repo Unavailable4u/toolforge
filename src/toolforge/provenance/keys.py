@@ -208,7 +208,7 @@ def init_keys(home: str | os.PathLike[str]) -> KeyInfo:
     private_path, public_path = folder / PRIVATE_NAME, folder / PUBLIC_NAME
     if private_path.exists() or private_path.is_symlink():
         raise ProvenanceError(
-            f"a signing key already exists in {folder}",
+            f"a signing key already exists in $TOOLFORGE_HOME/{KEYS_DIR}",
             code="key_exists",
             hint="`toolforge keys show` prints its fingerprint; to start over, move the keys folder aside yourself",
         )
@@ -220,7 +220,7 @@ def init_keys(home: str | os.PathLike[str]) -> KeyInfo:
         _create_exclusive(private_path, private_text, 0o600)
     except FileExistsError:
         raise ProvenanceError(
-            f"a signing key already exists in {folder}",
+            f"a signing key already exists in $TOOLFORGE_HOME/{KEYS_DIR}",
             code="key_exists",
             hint="`toolforge keys show` prints its fingerprint",
         ) from None
@@ -236,7 +236,7 @@ def _check_private_mode(path: Path) -> None:
         raise ProvenanceError(
             f"the signing key file can be read by other users (mode {mode:04o}); it must be 0600",
             code="key_permissions",
-            hint=f"run: chmod 600 {path}   (on WSL2 keep $TOOLFORGE_HOME on the Linux filesystem, not under /mnt/c)",
+            hint=f'run: chmod 600 "$TOOLFORGE_HOME/{KEYS_DIR}/{path.name}"   (on WSL2 keep $TOOLFORGE_HOME on the Linux filesystem, not on a Windows drive)',
         )
 
 

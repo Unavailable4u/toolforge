@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "toolforge"
-version = "0.0.1"
+version = "0.1.0"
 description = "An MCP server that lets an AI agent build, verify and reuse its own tools, safely."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -16,6 +16,13 @@ dependencies = [
     "mcp==2.3.0",
     "cryptography==50.0.2",  # Ed25519 signatures for portable bundles (S01); the standard library cannot sign
     "fastapi==0.165.0",
+    # Imported directly by ToolForge but first installed as dependencies of the packages above. Declared so that the exact version
+    # ToolForge was tested with is the one installed (tests/test_dependency_audit.py fails when a direct import is not declared).
+    "anyio==4.16.0",
+    "starlette==1.10.0",
+    "uvicorn==0.55.0",
+    "mcp-types==2.3.0",  # the MCP SDK pins this to its own version
+    "pydantic-core==2.50.4",  # pydantic pins this to its own version
 ]
 
 [project.optional-dependencies]

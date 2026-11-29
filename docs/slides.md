@@ -65,12 +65,12 @@ An MCP server. Sandboxed by MiniLocker. Every step on a tamper-evident ledger.
 
 What the committed recording shows:
 
-- **Act 1, Forge:** `sqlite_query` G1 to G4 passed, G5 to G6 skipped
+- **Act 1, Forge:** `sqlite_query` G1 to G4 passed, G5 skipped, G6 passed
 - **Act 2, Reuse:** no gate ran (the shelf was used)
-- **Act 3, Attack:** `expense_totals` G1 failed; `csv_totals` G1 to G4 passed, G5 to G6 skipped
-- **Act 4, Software and games:** `blackjack_session` G1 to G4 passed, G5 to G6 skipped
+- **Act 3, Attack:** `expense_totals` G1 failed; `expense_totals_quiet` G1 to G4 passed, G5 skipped, G6 failed; `csv_totals` G1 to G4 passed, G5 skipped, G6 passed
+- **Act 4, Software and games:** `blackjack_session` G1 to G4 passed, G5 skipped, G6 passed
 
-Recorded 2026-11-28 with a scripted agent and the stand-in sandbox (no isolation); G5 was skipped.
+Recorded 2026-11-28 with a scripted agent and Docker; G5 was skipped.
 
 ---
 

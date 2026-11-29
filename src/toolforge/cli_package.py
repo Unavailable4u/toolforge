@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 from toolforge.config import load_settings
-from toolforge.errors import ToolForgeError
+from toolforge.errors import ToolForgeError, brief
 from toolforge.models.package import ToolPackage, name_problem
 from toolforge.models.results import Issue, ValidationReport
 
@@ -57,7 +57,7 @@ def scaffold(name: str) -> ToolPackage:
     problem = name_problem(name)
     if problem:
         raise ToolForgeError(
-            f"cannot create a tool called {name!r}: {problem[1]}",
+            f"cannot create a tool called {name!r}: {brief(problem[1], 160)}",
             code=problem[0],
             hint="use 3 to 41 characters: a lower-case letter first, then lower-case letters, digits or underscores; "
             "do not start with forge_ or tf_",

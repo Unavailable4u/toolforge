@@ -9,6 +9,9 @@ Security properties, each proved in `tests/test_registry_store.py`:
 * A write goes to a temporary file in the same directory and is moved into place with `os.replace`, so a reader never sees
   a half-written blob and a crash leaves at most a stray `.tmp-*` file that no address can name.
 
+* `delete` removes one blob and nothing else, and only by a valid address. It is for `registry gc` (`registry/gc.py`), which decides
+  what may go; the store never decides that.
+
 The store does not look inside a blob. What the bytes are (a tar made by `ToolPackage.to_tar`, or the archive that the build
 sandbox froze) is the business of the caller.
 """
@@ -96,3 +99,33 @@ class BlobStore:
             return self._path(sha).stat().st_size
         except FileNotFoundError:
             raise RegistryError(f"blob {sha[:12]} is not in the store", code="blob_missing") from None
+
+    def addresses(self) -> list[str]:
+        """The address of every stored blob, sorted. Files that are not `<64 hex>.tar.gz` (stray temporary files) are not listed."""
+        found = []
+        for path in self.root.iterdir():
+            name = path.name
+            if name.endswith(SUFFIX) and _SHA256.fullmatch(name[: -len(SUFFIX)]) and path.is_file():
+                found.append(name[: -len(SUFFIX)])
+        return sorted(found)
+
+    def stray_files(self) -> list[Path]:
+        """Temporary files that `put` left behind after a crash (`.tmp-*`). No address can name them, so no reader can reach them."""
+        return sorted(p for p in self.root.iterdir() if p.name.startswith(".tmp-") and p.is_file())
+
+    def modified_at(self, sha: str) -> float:
+        """When the blob file was last written, as seconds since the epoch (a stat, no hashing)."""
+        try:
+            return self._path(sha).stat().st_mtime
+        except FileNotFoundError:
+            raise RegistryError(f"blob {sha[:12]} is not in the store", code="blob_missing") from None
+
+    def delete(self, sha: str) -> int:
+        """Remove one blob and return the bytes freed; 0 when it was already gone. Only `registry gc` calls this."""
+        path = self._path(sha)
+        try:
+            size = path.stat().st_size
+            path.unlink()
+        except FileNotFoundError:
+            return 0
+        return size

@@ -1,16 +1,23 @@
 name: ci
 
+# Two jobs. `fast` is lint, the unit tests, and the site build with its offline checks: it needs no Docker and decides whether a change is
+# worth the slow one. `full` runs the real stack: the runtime image, the Docker tests (the golden reference packs among them), the hostile
+# author attack suite, and a smoke run of the compose stack. Nothing is cached, so a dependency problem cannot hide behind a warm cache.
+# Each action is pinned to a commit (tests/test_dependency_audit.py checks it); docs/DEPENDENCIES.md says how to move one.
+
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  fast:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,4 +28,47 @@ jobs:
       - run: pip install -e ".[dev,sandbox]"
       - run: ruff check .
       - run: ruff format --check .
+      - run: python scripts/check_guide.py
       - run: pytest -m "not docker and not llm and not attacks"
+      - name: Build the site (its offline checks are in the suite above)
+        run: python scripts/build_site.py
+
+  full:
+    needs: fast
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,sandbox]"
+      - name: Build the runtime image
+        run: toolforge images build
+      - name: Doctor, before
+        run: toolforge doctor
+      - name: Docker tests, including the golden reference packs
+        run: pytest -m docker
+      - name: Attack suite (every attack must end contained)
+        run: pytest -m attacks
+      - name: Start the compose stack
+        run: |
+          echo "TOOLFORGE_SERVER_TOKEN=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "TOOLFORGE_DASHBOARD_TOKEN=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          docker compose up -d --build
+      - name: Smoke run of the compose stack
+        run: python scripts/compose_smoke.py --wait 180
+      - name: Compose logs, when something failed
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+      - name: Stop the compose stack
+        if: always()
+        run: docker compose down --volumes
+      - name: Nothing is left behind
+        if: always()
+        run: |
+          toolforge doctor --clean
+          left="$(docker ps -a --filter label=minilocker --format '{{.Names}}'; docker network ls --filter label=minilocker=net --format '{{.Name}}')"
+          if [ -n "$left" ]; then echo "left behind:"; echo "$left"; exit 1; fi

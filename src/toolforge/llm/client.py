@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from toolforge import textsafety
-from toolforge.errors import LLMBadReply, LLMRefused, LLMUnavailable
+from toolforge.errors import LLMBadReply, LLMRefused, LLMUnavailable, brief
 from toolforge.verify import secretscan
 
 if TYPE_CHECKING:
@@ -356,7 +356,7 @@ class JSONChatClient:
                 nudged=len(replies) > 1,
             )
         raise LLMBadReply(
-            f"the model did not return a usable JSON object, even after one nudge ({reason})",
+            f"the model did not return a usable JSON object, even after one nudge ({brief(reason, 160)})",
             hint="try a different or larger model for the challenger",
         )
 

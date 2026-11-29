@@ -11,6 +11,7 @@ import os
 from collections.abc import Callable, Iterator
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -63,6 +64,42 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
                     reason="Playwright with Chromium is not installed (pip install playwright; playwright install chromium)"
                 )
             )
+
+
+_HYGIENE: dict[str, Any] = {}
+
+
+def _wants_hygiene(items: list[pytest.Item]) -> bool:
+    return any(
+        ("docker" in item.keywords or "attacks" in item.keywords) and not item.get_closest_marker("skip")
+        for item in items
+    )
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    _HYGIENE.clear()
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """A session that will really run Docker or attack tests records what exists first, so that it can say what it left behind."""
+    if not _wants_hygiene(session.items) or not docker_available():
+        return
+    import docker  # type: ignore[import-not-found]
+    import hygiene
+
+    client = docker.from_env(timeout=5)
+    _HYGIENE["client"] = client
+    _HYGIENE["before"] = hygiene.snapshot(client)
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """Fail the session when the Docker or attack tests left containers, networks or temporary directories behind."""
+    client = _HYGIENE.pop("client", None)
+    before = _HYGIENE.pop("before", None)
+    if client is not None and before is not None:
+        import hygiene
+
+        hygiene.finish_session(session, client, before)
 
 
 @pytest.fixture(autouse=True)

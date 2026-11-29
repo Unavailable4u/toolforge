@@ -1,6 +1,7 @@
-"""`toolforge registry list` and `toolforge registry show`: read-only views of the registry.
+"""`toolforge registry list`, `show` and `gc`.
 
-Neither command changes anything or runs tool code. Text that came from a tool author (description, when_to_use) is shown with
+`list` and `show` are read-only views: they change nothing and run no tool code. `gc` (P21) removes blob files only, never rows or ledgers,
+and is a dry run unless told otherwise (`registry/gc.py` says exactly what it may remove). Text that came from a tool author (description, when_to_use) is shown with
 control characters replaced, so a hostile manifest cannot move the operator's cursor or hide text. A missing measurement is shown
 as "not measured", never as 0.
 """
@@ -15,6 +16,7 @@ from typing import Any
 from toolforge.config import load_settings
 from toolforge.errors import ToolForgeError
 from toolforge.registry import Registry, VersionRecord
+from toolforge.registry import gc as registry_gc
 from toolforge.registry.db import STATS_MIN_CALLS, Stats
 
 _LIST_HINT = "see what exists with `toolforge registry list`"
@@ -206,6 +208,62 @@ def _show_version(registry: Registry, record: VersionRecord, *, as_json: bool) -
     return 0
 
 
+def _megabytes(count: int) -> str:
+    return f"{count / 1_000_000:.2f} MB" if count >= 10_000 else f"{count} bytes"
+
+
+_GC_KINDS = {
+    "rejected_version": "rejected, older than the threshold",
+    "unreferenced": "named by no version",
+    "stray_temp_file": "left by an interrupted write",
+}
+
+
+def _cmd_gc(args: argparse.Namespace) -> int:
+    if args.older_than < 0:
+        raise ToolForgeError(
+            "--older-than cannot be negative", code="invalid_value", hint="give a number of days such as 30"
+        )
+    with Registry.from_settings(load_settings()) as registry:
+        report = registry_gc.collect(registry, older_than_days=args.older_than, dry_run=args.dry_run)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "dry_run": report.dry_run,
+                    "older_than_days": report.older_than_days,
+                    "bytes": report.bytes,
+                    "removals": [
+                        {
+                            "kind": r.kind,
+                            "blob_sha": r.blob_sha,
+                            "bytes": r.bytes,
+                            "versions": list(r.versions),
+                        }
+                        for r in report.removals
+                    ],
+                    "kept_shared": report.kept_shared,
+                    "kept_missing": report.kept_missing,
+                },
+                indent=2,
+            )
+        )
+        return 0
+    verb = "would remove" if report.dry_run else "removed"
+    for removal in report.removals:
+        what = _plain(removal.blob_sha[:12]) if removal.blob_sha else "temporary file"
+        labels = f" ({', '.join(_plain(v, 80) for v in removal.versions)})" if removal.versions else ""
+        print(f"{verb} {what}{labels}: {_GC_KINDS[removal.kind]}, {_megabytes(removal.bytes)}")
+    if report.kept_shared:
+        print(f"kept {len(report.kept_shared)} blob(s) that a version still in use also names")
+    count = len(report.removals)
+    print(f"\n{verb} {count} file{'s' if count != 1 else ''}, {_megabytes(report.bytes)}")
+    print("rows, ledgers and approvals are never touched")
+    if report.dry_run:
+        print("this was a dry run; add --no-dry-run to remove them")
+    return 0
+
+
 def _cmd_help(args: argparse.Namespace) -> int:
     args.registry_parser.print_help()
     return 0
@@ -215,7 +273,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     registry = subparsers.add_parser(
         "registry",
         help="look at registered tools and their versions",
-        description="Read-only views of the registry in $TOOLFORGE_HOME.",
+        description="Look at the registry in $TOOLFORGE_HOME, or remove blobs that nothing can run again (gc).",
     )
     registry.set_defaults(handler=_cmd_help, registry_parser=registry)
     commands = registry.add_subparsers(dest="registry_command", metavar="<command>")
@@ -232,6 +290,28 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     show.add_argument("target", help="a tool name such as word_count, or a version such as word_count@1.0.0")
     show.add_argument("--json", action="store_true", help="print JSON instead of text")
     show.set_defaults(handler=_cmd_show)
+
+    collect = commands.add_parser(
+        "gc",
+        help="remove blobs of old rejected versions and blobs no version names (a dry run unless --no-dry-run)",
+        description="Remove blob files only. Registry rows, ledgers and approvals are never touched, so every version keeps its "
+        "code_sha and its history. A blob that a version in use also names is kept.",
+    )
+    collect.add_argument(
+        "--dry-run",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="report what would be removed and remove nothing (the default); --no-dry-run removes it",
+    )
+    collect.add_argument(
+        "--older-than",
+        type=int,
+        default=registry_gc.DEFAULT_OLDER_THAN_DAYS,
+        metavar="DAYS",
+        help=f"a rejected version counts as old after this many days (default {registry_gc.DEFAULT_OLDER_THAN_DAYS})",
+    )
+    collect.add_argument("--json", action="store_true", help="print JSON instead of text")
+    collect.set_defaults(handler=_cmd_gc)
 
 
 __all__ = ["register"]
