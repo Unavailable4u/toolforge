@@ -9,9 +9,11 @@ from __future__ import annotations
 import datetime as dt
 import io
 import json
+import os
 from pathlib import Path
 
 import pytest
+from env_helpers import scrub_toolforge_environment
 
 from demo import acts, hostile, recording, run_demo, runner
 
@@ -33,8 +35,40 @@ def played(tmp_path_factory: pytest.TempPathFactory) -> dict[str, object]:
         stream=stream,
         now=lambda: FIXED,
     )
-    code, summary = runner.run(options)
-    return {"code": code, "summary": summary, "text": stream.getvalue(), "record": record, "out": options.out}
+    # This fixture is built before the per-test environment scrub, and the demo hands its server the environment it runs in: a
+    # challenger model configured in the developer's shell would be called by G5 and could reject the tool. Hide it here.
+    with pytest.MonkeyPatch.context() as hidden:
+        removed = scrub_toolforge_environment(hidden)
+        seen_by_the_demo = sorted(n for n in os.environ if n.startswith("TOOLFORGE_"))
+        code, summary = runner.run(options)
+    return {
+        "code": code,
+        "summary": summary,
+        "text": stream.getvalue(),
+        "record": record,
+        "out": options.out,
+        "hidden": removed,
+        "seen_by_the_demo": seen_by_the_demo,
+    }
+
+
+def test_no_setting_from_the_developers_shell_reaches_the_demo(played: dict[str, object]) -> None:
+    assert played["seen_by_the_demo"] == []
+
+
+def test_no_model_is_called_so_gate_g5_is_skipped_for_every_tool(played: dict[str, object]) -> None:
+    from toolforge.config import Settings
+    from toolforge.registry import Registry
+
+    home = Path(str(played["out"])) / "home"
+    with Registry(Settings(home=home).home) as registry:
+        statuses = {
+            (v.name, g.status)
+            for v in registry.list_versions()
+            for g in registry.gate_results(v.id)
+            if g.gate == "G5"
+        }
+    assert statuses and {status for _, status in statuses} == {"skipped"}, statuses
 
 
 def test_every_act_passes_and_the_exit_code_says_so(played: dict[str, object]) -> None:

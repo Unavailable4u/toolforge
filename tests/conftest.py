@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from env_helpers import scrub_toolforge_environment
 
 from toolforge.config import RUNTIME_IMAGE, Settings
 from toolforge.models.package import ToolPackage
@@ -105,10 +106,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 @pytest.fixture(autouse=True)
 def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests never see the developer's own TOOLFORGE_* variables or .env file."""
-    for name in list(os.environ):
-        if name.startswith("TOOLFORGE_"):
-            monkeypatch.delenv(name)
-    monkeypatch.chdir(Path(__file__).parent)  # a stray .env in the repository root is not read
+    scrub_toolforge_environment(monkeypatch)
 
 
 @pytest.fixture
