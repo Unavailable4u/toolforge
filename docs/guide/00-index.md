@@ -63,6 +63,20 @@ Read `PROGRESS.md` for status and `05-milestones.md` for the route. Each patch h
 | P21 | `P21-hardening-and-release.md` | Final pass and release |
 | S01 | `S01-bundles-and-attestations.md` | Optional: portable bundles and signed provenance |
 | S02 | `S02-chains.md` | Optional: declarative tool chains |
+| P22 | `P22-security-triage-and-lint.md` | Triage of an outside security review; lint and pattern tests that enforce its concerns |
+| P23 | `P23-supply-chain.md` | Hashed lockfile, vulnerability audit, SBOM, image digests |
+| P24 | `P24-compatibility-and-test-hygiene.md` | Tested Python versions, the unraisable-warning fix |
+| P25 | `P25-egress-allowlist-per-run.md` | The egress allowlist no longer grows for the life of the process |
+| P26 | `P26-mcp-surface.md` | MCP annotations, output schemas, optional resources and prompts |
+| P27 | `P27-call-phase-timings.md` | Where a call's time goes: phase timings |
+| P28 | `P28-challenger-evaluation.md` | Measuring gate G5 with planted defects |
+| P29 | `P29-test-strength-by-mutation.md` | Mutation testing of a tool's own tests inside G3 (advisory) |
+| P30 | `P30-demand-signals.md` | Which tools agents ask for and do not find |
+| P31 | `P31-operations.md` | Metrics, ledger check, registry backup and restore |
+| P32 | `P32-evidence-run-and-results.md` | Run the evidence, commit results with provenance, fill the site |
+| S03 | `S03-warm-sandbox-pool.md` | Optional: sandboxes started early, never reused |
+| S04 | `S04-named-operators.md` | Optional: named operators, revocable tokens, a read-only role |
+| S05 | `S05-screen-plans.md` | Optional: accessibility-based plans for graphical programs |
 
 ## Other documents in this folder
 

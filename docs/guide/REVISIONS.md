@@ -2,6 +2,29 @@
 
 How the guide itself changed, newest first. A patch author uses this to tell a deliberate refinement from an accident.
 
+## Revision 5 (2026-12-03)
+
+Written after P21 and the optional S01 and S02 were built, from a read of the finished repository, its `docs/KNOWN_LIMITATIONS.md` and the
+backlog in `PROGRESS.md`, and from an outside automated security review that was checked against the code. Guide only; no code changes in this
+revision, and nothing in P01 to P21 is renumbered or reordered.
+
+### Added
+
+| # | Idea | Where it lives | Why there |
+| --- | --- | --- | --- |
+| 1 | Triage an outside review and enforce its real concerns | P22 | Most of its findings did not reproduce; two were real (no hashes or scanning, no security lint rules). |
+| 2 | Hashed lockfile, audit, SBOM, image digests | P23 | Exact pins stop version drift, not substituted files; images were pinned by tag. |
+| 3 | Tested Python matrix | P24 | The package allows 3.12 and newer but CI ran one version. |
+| 4 | Egress allowlist per run | P25 | The first limitation: the allowlist only grew while a process ran. |
+| 5 | MCP annotations, output schemas, resources, prompts | P26 | The server returned structured content but declared nothing about it. |
+| 6 | Phase timings | P27 | P21 could not say where a call's time goes. |
+| 7 | Challenger evaluation | P28 | G5's hit rate was stated as not measured. |
+| 8 | Mutation testing in G3 | P29 | G3's own text says the stub check does not show tests are good. |
+| 9 | Demand signals | P30 | Failed searches are the best signal of a missing tool and were discarded. |
+| 10 | Metrics, ledger check, backup and restore | P31 | One person has to be able to run this for months. |
+| 11 | Evidence run and committed results | P32 | The "no results committed" rule fit an unrun project; now it needs provenance instead. |
+| 12 | Warm pool, named operators, screen plans | S03 to S05 | Optional ideas with a written reason to prefer or drop each. |
+
 ## Revision 4 (2026-11-23)
 
 Written after P09 was built, in response to the Code Mode and programmatic tool calling discussion. Guide only; no code, no change to the

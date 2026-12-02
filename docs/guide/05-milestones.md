@@ -30,6 +30,20 @@ that touches Docker and MiniLocker for real.
 | M7 | Show it | P18, P19, P20, P21 | Demo and docs, the landing site and tour, the hardening pass and a tagged release. |
 | S | Optional | S01, S02 | Portable bundles and signed provenance (S01); declarative tool chains (S02). |
 
+## After the first release (M8 to M10)
+
+P01 to P21 are done. These came afterwards, from a review of the finished code and its limitations page (`REVISIONS.md`, revision 5). The
+sizes are rough, as above.
+
+| M | Name | Patches | You can now |
+| --- | --- | --- | --- |
+| M8 | Harden | P22 (S), P23 (M), P24 (S) | Say which outside findings were real, install by hash, audit dependencies, pull images by digest, and name the Python versions that are tested. |
+| M9 | Sharper isolation and verification | P25 (M), P26 (M), P27 (S), P28 (M), P29 (L) | An egress allowlist that does not carry over between runs, a self-describing MCP surface, a per-phase cost of a call, a measured challenger, and a measure of how strong a tool's own tests are. |
+| M10 | Operate and prove | P30 (M), P31 (L), P32 (M) | See which tools agents want, watch the system, back it up, and publish measured results with their provenance. |
+| S | Optional | S03 (M), S04 (M), S05 (L) | A warm sandbox pool (only if P27 justifies it), named operators, and screen plans for graphical programs. |
+
+Order inside a milestone follows the dependencies in `PROGRESS.md`. P23 and P24 can be done in either order after P22; P27 should come before P31 and S03; P28 before P32.
+
 ## Smallest version that still tells the whole story
 
 If you must stop early, stop at a milestone boundary, never mid-milestone. The smallest convincing project is:
