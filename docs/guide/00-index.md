@@ -74,6 +74,7 @@ Read `PROGRESS.md` for status and `05-milestones.md` for the route. Each patch h
 | P30 | `P30-demand-signals.md` | Which tools agents ask for and do not find |
 | P31 | `P31-operations.md` | Metrics, ledger check, registry backup and restore |
 | P32 | `P32-evidence-run-and-results.md` | Run the evidence, commit results with provenance, fill the site |
+| P33 | `P33-visual-evidence.md` | Live gate pipeline, Blast Radius picture, interval plots |
 | S03 | `S03-warm-sandbox-pool.md` | Optional: sandboxes started early, never reused |
 | S04 | `S04-named-operators.md` | Optional: named operators, revocable tokens, a read-only role |
 | S05 | `S05-screen-plans.md` | Optional: accessibility-based plans for graphical programs |

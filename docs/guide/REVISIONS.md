@@ -2,6 +2,16 @@
 
 How the guide itself changed, newest first. A patch author uses this to tell a deliberate refinement from an accident.
 
+## Revision 6 (2026-12-03)
+
+Written after a read of the dashboard and site code to see what they draw. Guide only; no code changes, and nothing in P01 to P32 is renumbered or reordered.
+
+### Added
+
+| # | Idea | Where it lives | Why there |
+| --- | --- | --- | --- |
+| 1 | Live gate pipeline, Blast Radius picture, interval plots | P33 | The dashboard draws no SVG at all and the site's pictures replay a recording; the three things that read badly as text are a verification in progress, the Blast Radius, and Wilson intervals. |
+
 ## Revision 5 (2026-12-03)
 
 Written after P21 and the optional S01 and S02 were built, from a read of the finished repository, its `docs/KNOWN_LIMITATIONS.md` and the
