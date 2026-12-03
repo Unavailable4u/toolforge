@@ -16,7 +16,7 @@ either goes to `pending_approval` and a person decides ([approvals](approvals.md
 | --- | --- | --- | --- | --- | --- |
 | G1 | Static check | built | Reads the tool's files without running anything and looks for risky code, secret-shaped text and hidden instructions. | Network libraries without declared hosts, native-code loaders, keys and tokens left in a file, and descriptions that try to give orders to an AI. It is a quick advisory scan that a determined author can get around; the sandbox is the real boundary. | A tool that imports `socket` but declares no network hosts is rejected before anything runs. |
 | G2 | Build | built | Installs the tool's declared dependencies from ready-made wheels only and freezes everything into one sealed file. | Dependencies that cannot be installed without running their setup scripts, versions that do not exist, undeclared dependencies, and packages too big for the sandbox. | A pinned library that only exists as source code has no wheel, so the build fails instead of running its setup script. |
-| G3 | Self-tests | built | Runs the tool's own tests and its manifest examples in a sandbox with no network, then checks that the tests really check something. | Tests that fail, examples whose answer is wrong, and tests that would still pass if the tool returned nothing. | A suite made only of `assert True` still passes when the tool returns nothing, so it is rejected. |
+| G3 | Self-tests | built | Runs the tool's own tests and its manifest examples in a sandbox with no network, then checks that the tests really check something. It also measures how many small changes to the tool's code the tests notice. | Tests that fail, examples whose answer is wrong, and tests that would still pass if the tool returned nothing. The share of small changes the tests notice is reported, and rejects a tool only when the operator requires a minimum. | A suite made only of `assert True` still passes when the tool returns nothing, so it is rejected. |
 | G4 | Schema fuzz | built | Feeds the tool generated inputs that are valid by its own input schema: empty text, long text, zero, big numbers, empty lists. | Crashes, hangs and oversized or non-JSON answers on inputs the schema says are allowed. Refusing with a clear message (`ToolError`) is fine; crashing is not. | A tool that crashes on an empty list fails, with the input that broke it. |
 | G5 | Challenger | built | A second AI model, not the one that wrote the tool, tries to break it with inputs the author did not think of. | Mistakes the author's own tests missed. | The challenger finds that the tool miscounts words that contain an apostrophe. |
 | G6 | Containment | built | Runs the tool with the network closed and decoy secrets planted (fake keys, an SSH key, an .env file), and watches what it touches. | Reading, printing or copying the decoy credentials, going past the memory, process or CPU limits, changing the container's own files, and a sandbox that is less locked down than it should be. The network is closed for this run, so it cannot show what a tool does with network access; a clean run is evidence, not proof. | A tool that opens `/tmp/.aws/credentials` is caught by the decoy planted there. |
@@ -31,7 +31,7 @@ time budget fails, unless it had already failed with its own message. The first 
 | --- | --- |
 | G1 | 60 seconds |
 | G2 | 300 seconds (the pip step itself is limited to 240) |
-| G3 | 360 seconds (tests 120, examples 60, strength check 120) |
+| G3 | 480 seconds (tests 120, examples 60, strength check 120, mutation 120) |
 | G4 | 210 seconds (inputs 120) |
 | G5 | 300 seconds (model call and retries 120, cases 95) |
 | G6 | 180 seconds (inputs 90) |
@@ -107,9 +107,58 @@ test runs in its own process with a 10 second limit; tests share the workspace's
 Then every manifest example that gives an `output` runs and must return it (as JSON, numbers within 1e-9, `True` is not `1`). Examples
 marked `live` are skipped.
 
-Finally the **strength check** runs the tests again with the tool's function replaced by one that returns nothing. If every test still
+Then the **strength check** runs the tests again with the tool's function replaced by one that returns nothing. If every test still
 passes, your tests do not constrain behaviour and the gate fails: assert on returned values. This proves the tests are not empty; it
 does not prove they are good.
+
+### G3: test strength by mutation
+
+Last, G3 measures how good the tests are: it changes the tool's own code in small ways and sees whether the tests notice. Each
+**mutant** is the entrypoint module with one change from a closed list. Tests, helper modules and `.deps` are never changed.
+
+<!-- mutation-kinds:begin -->
+| Kind | Changes |
+| --- | --- |
+| `comparison` | `==` to `!=`, `!=` to `==`, `<` to `<=`, `<=` to `<`, `>` to `>=`, `>=` to `>` |
+| `arithmetic` | `+` to `-`, `-` to `+`, `*` to `/`, `/` to `*` |
+| `boolean` | `and` to `or`, `or` to `and` |
+| `remove_not` | `not` removed |
+| `integer` | integer plus one, integer minus one |
+| `return_none` | returned value to `None` |
+| `remove_statement` | statement removed |
+<!-- mutation-kinds:end -->
+
+A removed statement is an assignment, a bare expression such as a call, a `raise`, a `del`, a `break` or a `continue`, replaced by
+`pass`. Docstrings, type annotations, `match` patterns and the `if __name__ == "__main__":` block are left alone.
+
+* **How many.** At most `TOOLFORGE_MUTANTS_PER_TOOL` (default 24, 0 to 100; 0 turns the step off and G3 is as it was without it). They
+  are picked and ordered from the package's `code_sha`, so the same package always gets the same mutants.
+* **Where.** In the same sandbox as the rest of G3, network closed, through the same harness, one process per mutant with its own
+  deadline, within 120 seconds for the whole step. The unchanged tool's tests run once more before the first mutant and once after the
+  last, so tests that leave files behind cannot make every later mutant look noticed.
+* **Killed or survived.** A mutant is *killed* when the harness reports a test that failed or errored (a test that hangs or crashes under
+  the change is one), and *survived* when every test still passes or is skipped. When there is no usable report, the sandbox stops, or a
+  run is cut off by its own deadline with only time-outs to show, the mutant is counted as neither, and the result says `incomplete`.
+  An exhausted time budget also gives a partial, `incomplete` result.
+* **Result.** The gate's metrics hold `mutation: {tried, killed, survived, score, incomplete}` and `mutation_survivors`, a list of file,
+  line and kind of change, never code text. The summary gives the score and the hints name up to five survivors. A score that could not
+  be measured is `null`, not 0.
+* **Advisory by default.** `TOOLFORGE_MIN_MUTATION_SCORE` is 0, so nothing fails. Above 0 (up to 1), a score below it fails G3 with hints
+  naming survivor lines. An incomplete score is judged on the mutants that were tried; if none could be judged, the gate fails.
+* **The builder and repair.** When the server's model is asked for another version, it is shown the changes no test noticed, each with
+  the author's own line, fenced as untrusted data. In advisory mode a build that passes ends there; the survivors reach the model when
+  a round fails (at G3 with a minimum set, or at a later gate) and in `forge_repair`, which reads those of the current version.
+
+What the score does not tell you:
+
+* It is **evidence, not proof**. A hostile test file can read the tool's source, see that it was changed and fail on purpose, so a bad
+  author can look strong. G6 and the container remain the boundary.
+* Some mutants are **equivalent**: the change cannot alter behaviour (for example `<` to `<=` where the two sides are never equal), so no
+  test can notice it. 100 percent is not the goal.
+* Only the tests count. A manifest example that would notice a change does not kill it.
+* Only the entrypoint module is changed. Logic that lives in another module of the package is not measured.
+* A sample of at most `TOOLFORGE_MUTANTS_PER_TOOL` changes is tried, so the score of a large tool is an estimate from that sample.
+* A browser plan has no code and gets no mutation score.
 
 ## G4: schema fuzz
 

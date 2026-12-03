@@ -27,6 +27,12 @@ inside a sandbox.
   dashboard, a scripted demo with a recording, a landing site and a guided tour of the recording (P15 to P20).
 * **Optional:** portable signed bundles with provenance (S01) and declarative tool chains (S02).
 
+### Added after that (P29)
+
+* Gate G3 changes the tool's code in small ways and reports how many of the changes its tests notice (the mutation score). The builder and
+  the repair service show the model the changes that went unnoticed. Advisory unless `TOOLFORGE_MIN_MUTATION_SCORE` is above 0;
+  `TOOLFORGE_MUTANTS_PER_TOOL=0` turns it off. G3 may now take up to 480 seconds.
+
 ### Added after that (P30)
 
 * Demand signals: a `forge_find` that finds nothing, or only low-confidence matches, is counted (cleaned query, never one with

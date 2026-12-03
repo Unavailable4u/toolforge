@@ -18,6 +18,7 @@ from toolforge.registry import Registry, lifecycle
 from toolforge.services import operator_actions, repair
 from toolforge.services.forge import Forge
 from toolforge.services.repair import Repairer
+from toolforge.verify import mutate
 from toolforge.verify.pipeline import GateContext, GateResult, failed, passed
 
 SHAPE = {"args": {"t": "object", "keys": 1}, "files": {"count": 0, "bytes": 0}}
@@ -349,3 +350,32 @@ def test_repair_cannot_promote_approve_release_or_roll_back() -> None:
     imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
     assert not banned & (used | imported)
     assert "operator_actions" not in source.replace("`", "") or "operator_actions" not in imported
+
+
+# --- Changes no test noticed (P29) -----------------------------------------------------------------------------------------
+
+
+def test_a_repair_is_shown_the_changes_the_current_versions_tests_did_not_notice(make) -> None:
+    rig = make([package_reply()])
+    survivor = mutate.Survivor("tool.py", 7, "remove_statement", "statement removed")
+    metrics = mutate.MutationResult(killed=1, survivors=(survivor,)).metrics()
+    rig.registry.record_gate(rig.base.id, "G3", "passed", {"summary": "ok", "metrics": metrics})
+    rig.repairer.repair("my_tool", PROBLEM)
+    prompt = rig.llm.requests[0][-1]["content"]
+    section = prompt[prompt.index("## Changes to the code of my_tool@0.1.0 that none of its tests noticed") :]
+    fenced = section[section.index("<<<BEGIN UNTRUSTED") : section.index("<<<END UNTRUSTED")]
+    assert "tool.py line 7: statement removed was not noticed by any test" in fenced and "the line:" in fenced
+
+
+def test_a_second_round_is_shown_the_survivors_of_the_first_attempt(make) -> None:
+    survivor = mutate.Survivor("tool.py", 1, "integer", "integer plus one")
+    weak = failed(
+        "mutation score too low",
+        ["add tests"],
+        metrics=mutate.MutationResult(survivors=(survivor,)).metrics(),
+    )
+    rig = make([package_reply(), package_reply()], g3=SequenceGate("G3", [weak, passed("fine")]))
+    assert rig.repairer.repair("my_tool", PROBLEM).ok
+    first, second = (request[-1]["content"] for request in rig.llm.requests)
+    assert "none of its tests noticed" not in first
+    assert "## Changes to the code of my_tool@0.1.1 that none of its tests noticed" in second

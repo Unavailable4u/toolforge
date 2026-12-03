@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from toolforge.errors import ConfigError
@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     default_timeout_s: int = Field(20, gt=0)
     default_memory_mb: int = Field(256, gt=0)
     max_concurrent_verifications: int = Field(2, gt=0)
+    # Gate G3's mutation step (P29, docs/verification.md): how many small changes to a tool's entrypoint module its tests are run against
+    # (0 turns the step off), and the share of them the tests must notice (0 means the step only reports and never fails the gate).
+    mutants_per_tool: int = Field(24, ge=0, le=100)
+    min_mutation_score: float = Field(0.0, ge=0.0, le=1.0)
 
     # Behaviour
     auto_promote: bool = True
@@ -135,6 +139,14 @@ class Settings(BaseSettings):
         if level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
             raise ValueError("must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL")
         return level
+
+    @field_validator("min_mutation_score", mode="after")
+    @classmethod
+    def _a_minimum_needs_mutants(cls, value: float, info: ValidationInfo) -> float:
+        """A required score with the step turned off would read as enforced while nothing is measured."""
+        if value > 0 and info.data.get("mutants_per_tool") == 0:
+            raise ValueError("a minimum above 0 needs TOOLFORGE_MUTANTS_PER_TOOL above 0")
+        return value
 
     # The challenger falls back to the builder's configuration (docs/guide/04-optional-resources.md).
     @property

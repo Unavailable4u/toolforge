@@ -94,8 +94,10 @@ _GATE_TEXT: tuple[tuple[str, str, str, str, str], ...] = (
     (
         "G3",
         "Self-tests",
-        "Runs the tool's own tests and its manifest examples in a sandbox with no network, then checks that the tests really check something.",
-        "Tests that fail, examples whose answer is wrong, and tests that would still pass if the tool returned nothing.",
+        "Runs the tool's own tests and its manifest examples in a sandbox with no network, then checks that the tests really check something. "
+        "It also measures how many small changes to the tool's code the tests notice.",
+        "Tests that fail, examples whose answer is wrong, and tests that would still pass if the tool returned nothing. The share of small "
+        "changes the tests notice is reported, and rejects a tool only when the operator requires a minimum.",
         "A suite made only of `assert True` still passes when the tool returns nothing, so it is rejected.",
     ),
     (

@@ -31,7 +31,7 @@ from toolforge.services.builder import (
     system_prompt,
 )
 from toolforge.services.forge import Forge
-from toolforge.verify import secretscan
+from toolforge.verify import mutate, secretscan
 from toolforge.verify.pipeline import failed, passed
 
 NETWORK = {"network": ["api.example.com"], "secrets": [], "inputs": False, "browser": False}
@@ -621,3 +621,46 @@ def test_the_builder_never_changes_state_itself() -> None:
             offenders.append("imports operator_actions")
     assert not offenders, offenders
     assert "add_version" not in source  # registering is the pipeline's job
+
+
+# --- Changes no test noticed (P29) -----------------------------------------------------------------------------------------------
+
+
+def survivor_metrics(line: int = 7) -> dict:
+    survivor = mutate.Survivor("tool.py", line, "remove_statement", "statement removed")
+    return mutate.MutationResult(killed=1, survivors=(survivor,)).metrics()
+
+
+def test_the_revision_prompt_carries_the_survivors_with_the_authors_line_fenced(rig_for) -> None:
+    weak = failed("mutation score 0.50 is below the required 0.90", ["add tests"], metrics=survivor_metrics())
+    llm = FakeLLM([package_reply(), package_reply()])
+    rig = rig_for(llm, gates_with(SequenceGate("G3", [weak, passed("tests pass")])))
+    assert rig.build().ok
+    first, second = llm.requests[0][1]["content"], llm.requests[1][1]["content"]
+    line = package_reply()["files"]["tool.py"].split("\n")[6].strip()
+    assert line.startswith("words =")
+    assert "none of its tests noticed" not in first
+    section = second[second.index("## Changes to the code of my_tool@0.1.0 that none of its tests noticed") :]
+    begin, end = section.index("<<<BEGIN UNTRUSTED"), section.index("<<<END UNTRUSTED")
+    fenced = section[begin:end]
+    assert "tool.py line 7: statement removed was not noticed by any test" in fenced and line in fenced
+    assert line not in section[:begin]
+
+
+def test_survivors_of_a_file_with_secret_shaped_text_are_named_but_not_quoted() -> None:
+    package = {"files": {"tool.py": f'def run(args):\n    key = "{aws_key()}"\n'}}
+    section = builder_module.survivors_section("my_tool@0.1.0", survivor_metrics(), package)
+    assert "tool.py line 7" in section and aws_key() not in section and "the line:" not in section
+
+
+def test_no_survivors_means_no_section() -> None:
+    assert builder_module.survivors_section("x", {"mutation_survivors": []}, {"files": {}}) == ""
+    assert builder_module.survivors_section("x", None, None) == ""
+    prompt = revise_prompt(
+        BuildRequest.parse(GOAL), None, label="x", diagnostics="Gate G3 failed", previous=None
+    )
+    assert "none of its tests noticed" not in prompt
+
+
+def test_the_system_prompt_tells_the_model_how_its_tests_are_measured() -> None:
+    assert "one small way at a time" in system_prompt()

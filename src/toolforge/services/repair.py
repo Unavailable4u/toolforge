@@ -194,6 +194,7 @@ def repair_prompt(
     cases: list[str],
     diagnostics: str = "",
     previous: dict[str, Any] | None = None,
+    survivors: str = "",
 ) -> str:
     """What the model reads. Everything the caller, the tool's author or an earlier failure wrote is fenced as untrusted data."""
     fenced = builder_mod._fenced
@@ -222,6 +223,8 @@ def repair_prompt(
             + "\n\n"
             + fenced(builder_mod._withheld(previous), "your previous package", 62_000)
         )
+    if survivors:
+        parts.append(survivors)  # already fenced by `builder.survivors_section`
     parts.append(
         "Find the cause and answer with the complete corrected package: the JSON object with `manifest` and `files`, every file again. Keep the same "
         "`name`; the server sets the version. Keep the input_schema compatible so existing calls still work, unless the problem is the schema. "
@@ -465,6 +468,13 @@ class Repairer:
         ]
         return source, failures, cases
 
+    def _base_survivors(self, base: VersionRecord, source: dict[str, Any]) -> str:
+        """What G3's mutation step found no test noticing when the base version was verified; empty when it found or measured nothing."""
+        rows = [row for row in self._registry.gate_results(base.id) if row.gate == "G3"]
+        detail = rows[-1].detail if rows else None
+        metrics = detail.get("metrics") if isinstance(detail, dict) else None
+        return builder_mod.survivors_section(base.label, metrics, source)
+
     def _facts(self) -> Mapping[str, Any] | None:
         if self._runtime_facts is None:
             return None
@@ -488,6 +498,8 @@ class Repairer:
         facts = self._facts()
         source, failures, cases = self._context(base)
         cases_total = len(self._registry.regression_inputs(base.name))
+        base_survivors = self._base_survivors(base, source)
+        survivors = base_survivors
         attempts: list[Attempt] = []
         spent, requests, tokens_in, tokens_out, bases = 0, 0, None, None, set()
         model: str | None = None
@@ -541,6 +553,7 @@ class Repairer:
                 cases=cases,
                 diagnostics=diagnostics,
                 previous=previous,
+                survivors=survivors,
             )
             if round_no > 1 and spent + (len(system) + len(user)) // 4 >= settings.builder_token_budget:
                 return finish(builder_mod.TOKEN_BUDGET)
@@ -566,7 +579,7 @@ class Repairer:
                     return finish(builder_mod.STUCK)
                 last = signature
                 diagnostics = f"Your reply could not be used as a package: {reason}. Answer again with the complete package."
-                previous = None
+                previous, survivors = None, base_survivors
                 continue
             requests += reply.requests
             model = model or reply.model
@@ -611,6 +624,13 @@ class Repairer:
                 report, attempt.gate, attempt.summary, list(failing.hints) if failing else []
             )
             previous = payload
+            # The last attempt's own survivors when its tests were measured, else the current version's.
+            survivors = (
+                builder_mod.survivors_section(
+                    f"{base.name}@{version}", builder_mod.g3_metrics(report), payload
+                )
+                or base_survivors
+            )
 
     # -- results -------------------------------------------------------------------------------------------------------------
 

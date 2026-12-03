@@ -27,7 +27,7 @@ def run_with(cases: tuple[dict[str, Any], ...], regression: Any):
     package = valid_package(examples=EXAMPLES)
     runner = FakeRunner(lambda argv, put: respond(argv, put, answers))
     ctx = GateContext(
-        package=package, settings=Settings(), runner=runner, label="my_tool@0.1.0", deadline=1e12,
+        package=package, settings=Settings(mutants_per_tool=0), runner=runner, label="my_tool@0.1.0", deadline=1e12,
         blob=package.to_tar(), regression_cases=cases,
     )  # fmt: skip
     return SelfTestGate().run(ctx), runner

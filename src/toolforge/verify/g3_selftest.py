@@ -11,6 +11,9 @@ author supplied):
    oversized or non-JSON result fails the gate, and the hint names the case by its number, never by its content.
 3. `--tests --stub`: the same tests with the entrypoint replaced by a function that returns `None`. If every test still passes the
    tests do not constrain behaviour (`assert True`), and the gate fails.
+4. Mutation (P29, `verify/mutate.py`), only when the three above would pass and `mutants_per_tool` is not 0: the tests again, once per
+   small change to the entrypoint module, in the same sandbox. The result is reported; it fails the gate only when `min_mutation_score`
+   is above 0 and the score is below it, or could not be measured at all.
 
 Session tools (P13, `kind: session`) are checked as sequences. Steps 2 and 2b run with the harness in session mode: the examples run in the
 order the manifest lists them and share one state, as the calls of one session would. Then a fresh sandbox runs the first example again
@@ -19,7 +22,8 @@ to the next. Regression cases run on a state reset to empty, since the cases are
 
 Limits of the test runner, documented in `docs/verification.md`: no fixtures, no `parametrize`, no `conftest.py`, no async tests, plain
 `assert`; a test file may import `tool` and its own helpers from `tests/`, and nothing else is on the path but the package and its
-`.deps`. The strength check proves tests are not vacuous; it does not prove they are good.
+`.deps`. The strength check proves tests are not vacuous; it does not prove they are good. The mutation score measures how good, as
+evidence and not proof.
 """
 
 from __future__ import annotations
@@ -28,14 +32,15 @@ import json
 import math
 from typing import Any
 
-from toolforge.verify import plan_gates, sandboxrun
-from toolforge.verify.pipeline import GateContext, GateResult, clip, failed, passed
+from toolforge.verify import mutate, plan_gates, sandboxrun
+from toolforge.verify.pipeline import PASSED, GateContext, GateResult, clip, failed, passed
 from toolforge.verify.sandboxrun import TestReport
 
 TEST_TIMEOUT_S = 10
 TESTS_DEADLINE_S = 120
 EXAMPLES_DEADLINE_S = 60
 TOLERANCE = 1e-9
+SURVIVOR_HINTS = 5  # survivors named in the gate's hints; the metrics list them all
 _STUB_BROKEN = ("cannot stub the entrypoint", "has no function")
 
 
@@ -63,7 +68,7 @@ def _short_json(value: Any, limit: int = 90) -> str:
 
 class SelfTestGate:
     id = "G3"
-    budget_s = 360
+    budget_s = 360 + mutate.BUDGET_S
     OPTIONS: tuple[str, ...] = ()
 
     def run(self, ctx: GateContext) -> GateResult:
@@ -108,12 +113,26 @@ class SelfTestGate:
             if isinstance(stub, GateResult):
                 stub.metrics = metrics
                 return stub
+            mutation = None
+            if ctx.settings.mutants_per_tool > 0 and self._strength(real, stub, {}).status == PASSED:
+                mutation = mutate.run(
+                    ctx,
+                    handle,
+                    base,
+                    cap=ctx.settings.mutants_per_tool,
+                    test_timeout_s=TEST_TIMEOUT_S,
+                    reserve_s=sandboxrun.GRACE_S + (EXAMPLES_DEADLINE_S if session and examples else 0),
+                )
+                metrics.update(mutation.metrics())
         if session and examples:
             bad = self._fresh_session(ctx, base, limits, examples[0], metrics)
             if bad is not None:
                 bad.metrics = metrics
                 return bad
-        return self._strength(real, stub, metrics)
+        result = self._strength(real, stub, metrics)
+        if mutation is None or result.status != PASSED:
+            return result
+        return self._with_mutation(result, mutation, ctx.settings.min_mutation_score)
 
     # -- the three runs -------------------------------------------------------------------------------------------------
 
@@ -355,6 +374,43 @@ class SelfTestGate:
         return passed(
             f"{real.passed} tests passed, the examples matched, and {noticed} of {stub.ran} tests notice when the tool returns nothing",
             metrics=metrics,
+        )
+
+    # -- the mutation step (P29) ----------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _with_mutation(result: GateResult, mutation: mutate.MutationResult, minimum: float) -> GateResult:
+        """The gate's answer once the mutation step has run. `result` passed; advisory unless `minimum` is above 0."""
+        hints = [s.sentence() for s in mutation.survivors[:SURVIVOR_HINTS]]
+        if mutation.survived > SURVIVOR_HINTS:
+            hints.append(
+                f"{mutation.survived - SURVIVOR_HINTS} more survivors are listed in this gate's metrics"
+            )
+        detail = dict(result.detail)
+        if mutation.note:
+            detail["warnings"] = [*detail.get("warnings", []), f"mutation step: {mutation.note}"]
+        score = mutation.score
+        if minimum > 0 and score is None and mutation.incomplete:
+            return failed(
+                f"the mutation score could not be measured, and this server requires at least {minimum:.2f}",
+                [mutation.note, "make the tests fast and independent of each other, then submit again"],
+                metrics=result.metrics,
+                detail=detail,
+            )
+        if minimum > 0 and score is not None and score < minimum:
+            partial = " (incomplete)" if mutation.incomplete else ""
+            return failed(
+                f"mutation score {score:.2f}{partial} is below the required {minimum:.2f}: the tests noticed "
+                f"{mutation.killed} of {mutation.tried} changes to the tool",
+                [
+                    *hints,
+                    "add tests whose expected value differs when such a line changes; a change that cannot alter behaviour needs none",
+                ],
+                metrics=result.metrics,
+                detail=detail,
+            )
+        return passed(
+            f"{result.summary}; {mutation.phrase()}", hints=hints, metrics=result.metrics, detail=detail
         )
 
 

@@ -8,6 +8,8 @@ A browser plan (`browser_headlines`) runs no code in that image. Its G3 and G4 r
 starts MiniLocker's browser container; the pack is skipped when the browser image is not built (`docs/browser-plans.md`). The pack's
 host does not exist, so nothing here opens a page.
 
+Each code pack's mutation score (G3, P29) is printed; run with `-rP` or `-s` to see it.
+
 Skipped when no daemon answers or the image is not built (`toolforge images build`).
 """
 
@@ -72,3 +74,10 @@ def test_a_golden_pack_passes_the_gates_in_the_real_image(
         else (lifecycle.VERIFIED_BASIC,)
     )
     assert report.status in allowed, report.text()
+    metrics = next(gate.metrics for gate in report.gates if gate.id == "G3")
+    if pack in PLAN_PACKS:
+        assert "mutation" not in metrics  # a plan has no code to change
+    else:
+        score = metrics["mutation"]
+        print(f"\nmutation {pack}: {score}")  # the acceptance run of P29 records these in PROGRESS.md
+        assert score["tried"] > 0, report.text()

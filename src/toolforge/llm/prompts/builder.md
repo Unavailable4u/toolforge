@@ -48,6 +48,12 @@ Assert on the **values the tool returns**: your tests are also run against a sta
 tests still pass is rejected. Cover the normal case, an empty or minimal input and one awkward input. Do not weaken a test, or an
 example, to make a failure go away: fix the tool.
 
+The pipeline also measures how strong your tests are: it changes your entrypoint module in one small way at a time (a comparison, an
+arithmetic or logical operator, a `not`, a whole number, a returned value, a statement) and runs your tests again. A change that no test
+notices is a gap. So assert on exact values, test each side of every boundary (below, at and above a limit) and each branch, and check
+the message of an expected `ToolError`. When you are told which changes went unnoticed, add or tighten tests for them. Some changes cannot
+alter behaviour; leave those, and never contort the code to chase a number.
+
 Use small, invented data in tests and examples. Do not copy the caller's sample data into the code beyond what a test needs, and never
 copy anything that looks like a credential.
 

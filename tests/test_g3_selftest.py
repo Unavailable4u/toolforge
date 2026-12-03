@@ -37,10 +37,11 @@ def good_answers(**changes):
 
 
 def run_gate(answers, *, package=None, blob=True, runner=None):
+    """The checks G3 had before the mutation step (P29), which is off here; `tests/test_g3_mutation.py` covers it."""
     package = package or valid_package(examples=EXAMPLES)
     runner = runner or FakeRunner(lambda argv, put: respond(argv, put, answers))
     ctx = GateContext(
-        package=package, settings=Settings(), runner=runner, label="my_tool@0.1.0", deadline=1e12,
+        package=package, settings=Settings(mutants_per_tool=0), runner=runner, label="my_tool@0.1.0", deadline=1e12,
         blob=package.to_tar() if blob else None,
     )  # fmt: skip
     return SelfTestGate().run(ctx), runner
