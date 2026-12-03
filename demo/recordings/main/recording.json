@@ -26,9 +26,9 @@
   "ledger_files_verified": 14,
   "mode": "replay",
   "note": "Replayed with a scripted agent.",
-  "recorded_at": "2026-11-28",
+  "recorded_at": "2026-12-03",
   "sandbox": "docker",
   "schema": 1,
   "seed": 7,
-  "toolforge_version": "0.0.1"
+  "toolforge_version": "0.1.0"
 }

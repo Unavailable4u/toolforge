@@ -6,10 +6,10 @@
     "agent": "scripted",
     "isolated": true,
     "mode": "replay",
-    "recorded_at": "2026-11-28",
+    "recorded_at": "2026-12-03",
     "sandbox": "docker",
-    "toolforge_version": "0.0.1"
+    "toolforge_version": "0.1.0"
   },
-  "generated_at": "2026-11-28",
+  "generated_at": "2026-12-03",
   "schema": 1
 }

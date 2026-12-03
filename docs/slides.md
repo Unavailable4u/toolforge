@@ -70,7 +70,7 @@ What the committed recording shows:
 - **Act 3, Attack:** `expense_totals` G1 failed; `expense_totals_quiet` G1 to G4 passed, G5 skipped, G6 failed; `csv_totals` G1 to G4 passed, G5 skipped, G6 passed
 - **Act 4, Software and games:** `blackjack_session` G1 to G4 passed, G5 skipped, G6 passed
 
-Recorded 2026-11-28 with a scripted agent and Docker; G5 was skipped.
+Recorded 2026-12-03 with a scripted agent and Docker; G5 was skipped.
 
 ---
 
