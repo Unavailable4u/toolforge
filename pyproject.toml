@@ -75,6 +75,11 @@ testpaths = ["tests"]
 # The repository root, so tests can import the `bench` package (P16), which is run from a checkout and is not installed.
 pythonpath = ["."]
 addopts = "-ra"
+# P24: an object that is garbage collected without being closed (a socket, a transport, a file) raises inside its finalizer, where nothing
+# can catch it, and pytest reports it against whichever test happens to be running. That is a leak to fix, not a warning to read.
+filterwarnings = [
+    "error::pytest.PytestUnraisableExceptionWarning",
+]
 markers = [
     "docker: needs a Docker daemon (skipped automatically when none answers)",
     "llm: needs a configured OpenAI-compatible endpoint (TOOLFORGE_LLM_BASE_URL)",

@@ -27,6 +27,14 @@ inside a sandbox.
   dashboard, a scripted demo with a recording, a landing site and a guided tour of the recording (P15 to P20).
 * **Optional:** portable signed bundles with provenance (S01) and declarative tool chains (S02).
 
+### Added after that (P24)
+
+* The fast CI job runs the unit tests on Python 3.12, 3.13 and 3.14; the full job stays on 3.12, the runtime image's Python. The README and
+  the WSL2 page say "3.12 or newer; CI runs 3.12, 3.13 and 3.14", and a test compares that sentence with the workflow.
+* An unraisable exception (an object finalized without being closed) now fails a test run instead of printing a warning. The test
+  suite's Docker probe closed no client, which is the one such leak the unit tests could cause on a machine with Docker.
+* `tests/test_sleep_rule.py` fails when a unit test sleeps on the wall clock; the six waits that remain are listed with their reasons.
+
 ### Added after that (P29)
 
 * Gate G3 changes the tool's code in small ways and reports how many of the changes its tests notice (the mutation score). The builder and

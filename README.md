@@ -38,7 +38,7 @@ The full picture, with the trust boundaries and the tool lifecycle, is in [docs/
 
 ## Quick start
 
-You need Python 3.12 and Docker. On Windows, work inside WSL2 (`docs/guide/06-wsl2-setup.md`). Unit tests need no Docker; real sandboxes do.
+You need Docker and Python 3.12 or newer; CI runs 3.12, 3.13 and 3.14. On Windows, work inside WSL2 (`docs/guide/06-wsl2-setup.md`). Unit tests need no Docker; real sandboxes do.
 
 ```
 git clone --recurse-submodules <this repository>

@@ -419,3 +419,15 @@ Where reality differed from the guide, newest first: what the guide said, what i
 * 2026-12-03 (P28): the default output is `runs/challenger/<time>/`, not `runs/bench/`, so that a challenger-only run is never taken for the newest benchmark by the dashboard. `summary.json` gains a `challenger` block (`null` when not run), which is how `report.md` gets its section.
 * 2026-12-03 (P28): the twins are stored as one manifest, one test file and two sources, assembled into two packages, so that nothing but the planted change can differ. A change may bring an import with it.
 * 2026-12-03 (P28, rebased onto P22): two per-file ignores join P22's agreed list in `pyproject.toml` and `tests/test_lint_config.py`: `S101` for `bench/challenger/corpus/*/tests.py` and `S311` for `bench/challenger/corpus/*/[ab].py`. A line-level `noqa` would sit beside pair07's planted `random` call, which G5 reads, and the twins must differ only by the planted change; no corpus file changed. `bench/challenger/local.py` (the dry run's `subprocess.run`) and `bench/challenger/runner.py` (the seeded run order) carry line-level `noqa` with reasons.
+* 2026-12-03 (P24): the guide says the last full run printed one `PytestUnraisableExceptionWarning` (urllib3, in `test_context_budget`) and to
+  reproduce it with `pytest -W error::pytest.PytestUnraisableExceptionWarning tests/test_context_budget.py`. It did not reproduce on CPython
+  3.12.3, 3.13.14 or 3.14.6 on Linux with no Docker daemon, alone or in a full run, nor against a stand-in daemon on a unix socket. The source
+  was found by reading: `docker_available()` in `tests/conftest.py` pinged a daemon and never closed the client, and it is the only code the
+  unit suite runs that opens a Docker client without closing it. It now closes it. That this was the reported leak is **not confirmed**; the
+  `error::` filter is in force so that any other leak fails the run. Other unclosed clients (`tests/docker/*`, `demo/runner.py`
+  `_check_docker`, `DoctorEnv.client`) are written in `PROGRESS.md`, not fixed here.
+* 2026-12-03 (P24): the guide says to add a test that forbids `time.sleep` in unmarked tests if none exists. None did, and six unit tests
+  waited on a real thread, process or listener. `tests/test_sleep_rule.py` forbids every new sleep and lists those six, each with its reason,
+  rather than rewriting them; the list can only shrink (a stale entry fails).
+* 2026-12-03 (P24): the `fast` job has no `name:` line (the repository's CI test expects `runs-on` right after the job key), so GitHub shows
+  the matrix jobs as `fast (3.12)`, `fast (3.13)` and `fast (3.14)`.

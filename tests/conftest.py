@@ -28,11 +28,20 @@ _INVOKER_MINILOCKER_PATH = os.environ.get("TOOLFORGE_MINILOCKER_PATH")
 
 @lru_cache(maxsize=1)
 def docker_available() -> bool:
-    """True when a Docker daemon answers a ping. The `docker` package is imported lazily and may be absent."""
+    """True when a Docker daemon answers a ping. The `docker` package is imported lazily and may be absent.
+
+    The client is closed before the answer is returned (P24). On a machine with a daemon the ping leaves a pooled connection open; an
+    unclosed client is only finalized when the garbage collector next runs, in the middle of some unrelated test, and urllib3 reports
+    what it cannot close there as an unraisable exception (tests/test_warning_filters.py keeps that report fatal).
+    """
     try:
         import docker  # type: ignore[import-not-found]
 
-        docker.from_env(timeout=3).ping()
+        client = docker.from_env(timeout=3)
+        try:
+            client.ping()
+        finally:
+            client.close()
         return True
     except Exception:  # noqa: BLE001 (a probe: any failure means the dependency is not available)
         return False

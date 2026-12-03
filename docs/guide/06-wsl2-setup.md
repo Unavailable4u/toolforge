@@ -29,7 +29,7 @@ python3 --version
 ```
 
 If it prints 3.12 or newer you are done. On Ubuntu 22.04 it prints 3.10; install 3.12 with the deadsnakes PPA or with `uv`
-(`uv python install 3.12`), then use that interpreter below. Python 3.12 is required.
+(`uv python install 3.12`), then use that interpreter below. ToolForge needs Python 3.12 or newer; CI runs 3.12, 3.13 and 3.14.
 
 Ubuntu 24.04 refuses `pip install` outside a virtual environment ("externally-managed-environment"). That is expected. Always work
 inside one:

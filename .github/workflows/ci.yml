@@ -4,6 +4,8 @@ name: ci
 # worth the slow one. `full` runs the real stack: the runtime image, the Docker tests (the golden reference packs among them), the hostile
 # author attack suite, and a smoke run of the compose stack. Nothing is cached, so a dependency problem cannot hide behind a warm cache.
 # Each action is pinned to a commit (tests/test_dependency_audit.py checks it); docs/DEPENDENCIES.md says how to move one.
+# `fast` runs on every Python in its matrix, and the README and the WSL2 page quote that list (tests/test_python_matrix.py compares them).
+# `full` stays on 3.12 on purpose: the runtime image is Python 3.12 and the host's version is a separate question.
 
 on:
   push:
@@ -18,13 +20,17 @@ jobs:
   fast:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev,sandbox]"
       - run: ruff check .
       - run: ruff format --check .

@@ -18,6 +18,7 @@
 ## Test markers
 
 * no marker: unit tests. No Docker, no network, no LLM, no wall-clock sleeps. They use `FakeRunner` and fake LLMs.
+  `tests/test_sleep_rule.py` enforces the last rule (P24); the few real waits that remain are listed there, each with its reason.
 * `docker`: needs a Docker daemon and the runtime image. Skipped automatically when Docker is absent.
 * `llm`: needs a configured OpenAI-compatible endpoint. Skipped when `TOOLFORGE_LLM_*` is unset.
 * `attacks`: the hostile-author suite against real sandboxes (needs Docker).
