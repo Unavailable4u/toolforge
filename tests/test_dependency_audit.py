@@ -33,6 +33,8 @@ DECLARED_NOT_IMPORTED = {
     "docker": "the optional `sandbox` extra: MiniLocker imports it",
     "pytest": "development tool",
     "ruff": "development tool",
+    "uv": "development tool: writes the hashed locks (P23)",
+    "pip-audit": "development tool: the weekly vulnerability audit (P23)",
     "setuptools": "build backend",
 }
 LICENCE_OK = ("MIT", "BSD", "Apache", "ISC", "PSF", "MPL-2.0", "Python-2.0", "Unlicense")

@@ -23,7 +23,7 @@ were run again after P22. Run them from the repository root. "No output" means `
 | 7 | `random.Random()` in `llm/client.py` | E7: one line, marked as jitter | by design | The jitter only spaces out retries; secrets come from `secrets`. Ruff `S311` now makes every other use say why |
 | 8 | Redirect handler without validation (SSRF) | E8: shows `return None` | by design | Every redirect is refused, which is stricter than validating one: `tests/test_llm_client.py::test_a_redirect_is_never_followed` |
 | 9 | 16 MB allocations at `attacks/catalog.py:524` | E9: shows the allocation inside a string | by design | `MEMORY_BOMB` is the source of a hostile tool. It runs in a sandbox under its memory limit; the host never executes it. The containment is checked by the attack suite, which needs Docker: `tests/attacks/test_attacks.py::test_attack` |
-| 10 | Pinning without hashes, no scanning in CI | E10: counts of 0, and no scanner in the workflows | valid | P23 (not built yet) |
+| 10 | Pinning without hashes, no scanning in CI | E10: counts of 0, and no scanner in the workflows | valid | P23: `requirements.lock` and the other two hashed files (`tests/test_lockfile.py`), installs with `--require-hashes` in CI and in both Dockerfiles, and `.github/workflows/audit.yml` (weekly `pip-audit`, not part of `ci.yml`: `tests/test_ci_workflow.py`). Images are named by digest once `toolforge images pin` has been run (`tests/test_image_pins.py`) |
 | 11 | No security-focused lint rules | E11: `select = ["E4", "E7", "E9", "F", "I"]` | valid | P22: `pyproject.toml`, `tests/test_lint_config.py` |
 
 ```

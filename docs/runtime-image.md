@@ -16,8 +16,8 @@ code. `--tag` names another tag, `--context` another folder with a `Dockerfile`,
 
 ## What is in it
 
-Installed with `pip install --no-deps --only-binary=:all:` from `images/runtime/requirements.txt`: exact versions, wheels only, no dependency
-resolution, so what is in the image is exactly this list. A test (`tests/test_runtime_image_files.py`) checks that these tables match the file,
+Installed with `pip install --require-hashes --no-deps --only-binary=:all:` from `images/runtime/requirements.txt`: exact versions, wheels only, no
+dependency resolution, and every file checked against the hashes in that file, so what is in the image is exactly this list. A test (`tests/test_runtime_image_files.py`) checks that these tables match the file,
 and `tests/docker/test_runtime_image.py` checks that a real build holds exactly these libraries.
 
 | Library | Version | Use |
@@ -61,14 +61,16 @@ here; it is installed in the build gate (G2) with network access to `TOOLFORGE_B
 
 ## Changing it
 
-Edit `images/runtime/requirements.txt` (an exact pin, plus whatever the new library needs, the whole closure), update the tables above, run
-`toolforge images build`, then `pytest -m docker`. Every pin needs a **wheel** for CPython 3.12 on Linux, because the image installs with
+Edit `images/runtime/requirements.in` (an exact pin for the library you want), regenerate `images/runtime/requirements.txt` with the command in
+`docs/DEPENDENCIES.md` ("The lock"; it adds whatever the new library needs and every file hash, so the whole closure is in it), update the tables
+above, run `toolforge images build`, then `pytest -m docker`. Every pin needs a **wheel** for CPython 3.12 on Linux, because the image installs with
 `--only-binary=:all:`; a release that is source-only fails the build (`python-chess` 1.11.x is, which is why 1.10.0 is pinned). Check a change
-before building with `pip download --no-deps --only-binary=:all: --python-version 3.12 --implementation cp --abi cp312 --platform manylinux_2_28_x86_64 -r images/runtime/requirements.txt -d /tmp/wheels`. The reference packs in `examples/toolpacks/` are the check that the image still runs them.
+before building with `pip download --require-hashes --no-deps --only-binary=:all: --python-version 3.12 --implementation cp --abi cp312 --platform manylinux_2_28_x86_64 -r images/runtime/requirements.txt -d /tmp/wheels`. The reference packs in `examples/toolpacks/` are the check that the image still runs them.
 
 ## Honest limits
 
-* The base `python:3.12-slim` is pinned by tag, not by digest, so two builds on different days can differ in the base layer (the libraries do not).
-  The image id in the ledger is what tells two builds apart.
+* The base `python:3.12-slim` is named by digest only once `toolforge images pin` has been run and committed (`images/digests.json` says whether it
+  has). Until then two builds on different days can differ in the base layer; the libraries do not, because every file is checked by hash. The
+  image id in the ledger is what tells two builds apart.
 * The image is built per machine. Two machines that built it at different times have different ids; there is no shared registry on purpose.
 * Pillow, lxml and numpy parse untrusted bytes. The sandbox, not the library, is the boundary: no network, read-only root, no capabilities.

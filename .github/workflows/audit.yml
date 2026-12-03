@@ -1,0 +1,32 @@
+name: audit
+
+# A weekly look at the known vulnerabilities in what ToolForge installs: the hashed lock (which holds the control plane's closure and the
+# development tools) and the runtime image's requirements. It is not part of ci.yml on purpose: pip-audit reads an outside advisory
+# database, so its answer can change without a commit, and a job that has to be deterministic must not depend on it. A finding is not a
+# failed build; docs/DEPENDENCIES.md says what to do with one (update the pin, regenerate the lock, run the suite; or record why it does
+# not apply, with the advisory id).
+# pip-audit is itself installed from the lock, by hash. Each action is pinned to a commit (tests/test_dependency_audit.py checks it).
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the audit tool from the hashed lock
+        run: pip install --require-hashes -r requirements.lock
+      - name: Audit the lock
+        run: pip-audit --require-hashes --disable-pip -r requirements.lock
+      - name: Audit the runtime image's requirements
+        run: pip-audit --require-hashes --disable-pip -r images/runtime/requirements.txt

@@ -3,7 +3,9 @@ name: ci
 # Two jobs. `fast` is lint, the unit tests, and the site build with its offline checks: it needs no Docker and decides whether a change is
 # worth the slow one. `full` runs the real stack: the runtime image, the Docker tests (the golden reference packs among them), the hostile
 # author attack suite, and a smoke run of the compose stack. Nothing is cached, so a dependency problem cannot hide behind a warm cache.
-# Each action is pinned to a commit (tests/test_dependency_audit.py checks it); docs/DEPENDENCIES.md says how to move one.
+# Each action is pinned to a commit (tests/test_dependency_audit.py checks it); docs/DEPENDENCIES.md says how to move one. Python packages
+# are installed from requirements.lock with `--require-hashes`, so a file that differs from the one that was tested is refused. The weekly
+# vulnerability audit is its own workflow (audit.yml): it reads an outside database, so it can change its answer without a commit.
 # `fast` runs on every Python in its matrix, and the README and the WSL2 page quote that list (tests/test_python_matrix.py compares them).
 # `full` stays on 3.12 on purpose: the runtime image is Python 3.12 and the host's version is a separate question.
 
@@ -31,7 +33,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[dev,sandbox]"
+      - name: Install from the hashed lock
+        run: |
+          pip install --require-hashes -r requirements.lock
+          pip install --no-deps -e .
       - run: ruff check .
       - run: ruff format --check .
       - run: python scripts/check_guide.py
@@ -50,7 +55,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev,sandbox]"
+      - name: Install from the hashed lock
+        run: |
+          pip install --require-hashes -r requirements.lock
+          pip install --no-deps -e .
       - name: Build the runtime image
         run: toolforge images build
       - name: Doctor, before

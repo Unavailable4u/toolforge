@@ -59,3 +59,30 @@ def test_the_smoke_run_uses_tokens_that_are_generated_not_committed() -> None:
     full = _job("full")
     assert full.count("openssl rand -hex 32") == 2
     assert not re.search(r"TOKEN[:=]\s*[\"']?[0-9a-f]{16,}", CI)
+
+
+# --- P23: installs by hash, and the weekly audit ----------------------------------------------------------------------------------
+
+AUDIT = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "audit.yml").read_text(
+    encoding="utf-8"
+)
+
+
+def test_both_jobs_install_from_the_hashed_lock_and_then_install_the_package_without_resolving() -> None:
+    for name in ("fast", "full"):
+        job = _job(name)
+        assert "pip install --require-hashes -r requirements.lock" in job, name
+        assert "pip install --no-deps -e ." in job, name
+        assert 'pip install -e ".[dev,sandbox]"' not in job, name
+
+
+def test_the_audit_is_a_scheduled_and_on_demand_workflow_that_ci_does_not_depend_on() -> None:
+    assert re.search(r"^on:\n  schedule:\n    - cron: \"[^\"]+\"\n  workflow_dispatch:", AUDIT, re.MULTILINE)
+    assert "pull_request" not in AUDIT and "push:" not in AUDIT
+    assert "pip-audit" not in CI, "the audit reads an outside database; it must not gate a change"
+
+
+def test_the_audit_checks_the_lock_and_the_runtime_requirements_by_hash_with_the_tool_from_the_lock() -> None:
+    assert "pip install --require-hashes -r requirements.lock" in AUDIT
+    for target in ("requirements.lock", "images/runtime/requirements.txt"):
+        assert re.search(rf"pip-audit --require-hashes --disable-pip -r {re.escape(target)}\n", AUDIT), target

@@ -8,9 +8,11 @@ LABEL org.opencontainers.image.title="toolforge-runtime" \
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Wheels only, no dependency resolution, exact versions: what is installed is exactly the list in requirements.txt.
+# Wheels only, no dependency resolution, exact versions, and every file checked against the hashes in requirements.txt: what is installed
+# is exactly that list, and a file that differs from the one that was tested is refused. requirements.txt is generated from
+# requirements.in (docs/DEPENDENCIES.md, "The lock"). The base image above is named by digest once `toolforge images pin` has been run.
 COPY requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir --no-deps --only-binary=:all: -r /tmp/requirements.txt \
+RUN pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt
 
 # Sandboxes start containers from this image as an unprivileged user with a read-only root filesystem; nothing here needs to be

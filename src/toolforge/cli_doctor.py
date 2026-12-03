@@ -6,7 +6,8 @@ A check returns a `CheckResult`; one marked `required` that fails makes the exit
 warning. A check that raises is reported as failed, never as a traceback.
 
 Doctor only reads, except for `--clean`, which removes containers labelled `minilocker=sandbox` that are older than 10 minutes.
-It never starts a container and never pulls an image. Proven by `tests/test_cli_doctor.py`, which uses a faked Docker client.
+It never starts a container and never pulls an image. Proven by `tests/test_cli_doctor.py`, which uses a faked Docker client, and, for
+the image pin check (P23), by `tests/test_doctor_image_pins.py`.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Literal
 
 from toolforge import textsafety
@@ -49,6 +51,9 @@ class DoctorEnv:
     clean: bool = False
     client_factory: Callable[[], Any] | None = None
     now: Callable[[], float] = time.time
+    checkout: Path | None = (
+        None  # the repository to look at for image pins; the one this package was installed from when None
+    )
     _client: Any = None
     _client_error: SandboxUnavailable | None = None
 
@@ -195,6 +200,30 @@ def check_proxy_image(env: DoctorEnv) -> CheckResult:
             f"{PROXY_IMAGE} (egress proxy) is not present and the registry was not reachable: offline?",
         )
     return CheckResult("ok", f"{PROXY_IMAGE} (egress proxy) is not present but can be pulled")
+
+
+def check_image_pins(env: DoctorEnv) -> CheckResult:
+    """Does every base image the Dockerfiles and the compose file name carry a digest? Reads the files only: nothing is pulled (P23)."""
+    from toolforge import cli_images
+
+    root = env.checkout if env.checkout is not None else cli_images.repo_root()
+    if not (root / cli_images.DIGESTS_FILE).is_file():
+        return CheckResult(
+            "skip", "not running from a repository checkout, so there are no Dockerfiles to look at"
+        )
+    try:
+        uses = cli_images.scan_uses(root)
+    except ToolForgeError as exc:
+        return CheckResult("warn", f"could not read the image references: {exc.message}", exc.hint)
+    images = {use.reference.tagged for use in uses}
+    loose = sorted({use.reference.tagged for use in uses if not use.reference.pinned})
+    if loose:
+        return CheckResult(
+            "warn",
+            f"{len(loose)} of {len(images)} base images are named by tag only, so a rebuild can pick up a newer one: {', '.join(loose)}",
+            "pin them once (needs Docker and the network): toolforge images pin, then commit images/digests.json and the files it rewrote",
+        )
+    return CheckResult("ok", f"all {len(images)} base images are pinned by digest")
 
 
 def _age_seconds(container: Any, now: float) -> float | None:
@@ -416,6 +445,7 @@ CHECKS: list[Check] = [
     Check("runtime image", False, check_runtime_image),
     Check("minilocker", True, check_minilocker),
     Check("egress proxy image", False, check_proxy_image),
+    Check("image pins", False, check_image_pins),
     Check("leftover containers", False, check_leftovers),
     Check("data directory", True, check_data_dir),
     Check("challenger model", False, check_challenger),

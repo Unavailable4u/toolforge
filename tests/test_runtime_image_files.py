@@ -1,5 +1,6 @@
-"""The runtime image's source (P14a): every library is an exact pin, the Dockerfile installs nothing else, and the documentation
-lists exactly what the requirements file pins."""
+"""The runtime image's source (P14a, P23): every library is an exact pin, the Dockerfile installs nothing else and checks every file
+against its hashes, and the documentation lists exactly what the requirements file pins. `requirements.txt` is generated with hashes
+from `requirements.in`; `tests/test_lockfile.py` checks the hashes and that the two agree."""
 
 from __future__ import annotations
 
@@ -18,13 +19,13 @@ def normalise(name: str) -> str:
 
 
 def pins() -> dict[str, str]:
+    """The pins of `requirements.txt`. A pin starts in column 0 as `name==version \\` and is followed by indented `--hash=` and `# via` lines."""
     found: dict[str, str] = {}
-    for line in (FOLDER / "requirements.txt").read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
+    for line in (FOLDER / "requirements.txt").read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#") or line[0].isspace():
             continue
-        match = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9][A-Za-z0-9.]*)", line)
-        assert match, f"not an exact pin: {line!r}"
+        match = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9][A-Za-z0-9.]*) \\", line)
+        assert match, f"not an exact pin followed by its hashes: {line!r}"
         name = normalise(match.group(1))
         assert name not in found, f"{name} is pinned twice"
         found[name] = match.group(2)
@@ -37,12 +38,16 @@ def test_every_requirement_is_an_exact_pin_and_the_guides_libraries_are_all_ther
 
 def test_the_dockerfile_installs_only_the_pinned_list_from_wheels_without_resolving_anything() -> None:
     text = (FOLDER / "Dockerfile").read_text()
-    assert re.search(r"^FROM python:3\.12-slim$", text, re.MULTILINE)
+    # by tag until `toolforge images pin` has been run, by tag and digest after (images/digests.json says which)
+    assert re.search(r"^FROM python:3\.12-slim(@sha256:[0-9a-f]{64})?$", text, re.MULTILINE)
     install = re.search(r"pip install([^\n\\]*(?:\\\n[^\n\\]*)*)", text)
     assert install is not None
     command = install.group(1)
     assert (
-        "--no-deps" in command and "--only-binary=:all:" in command and "-r /tmp/requirements.txt" in command
+        "--no-deps" in command
+        and "--only-binary=:all:" in command
+        and "--require-hashes" in command
+        and "-r /tmp/requirements.txt" in command
     )
     assert text.count("pip install") == 1 and "apt" not in text and "curl" not in text
 

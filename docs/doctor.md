@@ -14,6 +14,7 @@ fails when the two disagree.
 | `runtime image` | no | the image tool sandboxes run in is present (`toolforge images build` makes it) |
 | `minilocker` | yes | the submodule is checked out at the pinned commit (see `docs/DEPENDENCIES.md`) |
 | `egress proxy image` | no | the image the egress proxy starts from is present or can be pulled |
+| `image pins` | no | every base image the Dockerfiles and the compose file name carries a digest (`toolforge images pin` writes them); reads files, pulls nothing |
 | `leftover containers` | no | sandbox containers older than ten minutes, or belonging to a session whose server is gone |
 | `data directory` | yes | `$TOOLFORGE_HOME` exists or can be created, and is writable |
 | `challenger model` | no | the second-opinion model is configured, and differs from the builder |

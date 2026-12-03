@@ -358,6 +358,7 @@ def test_the_checks_list_is_the_one_place_to_add_a_check() -> None:
         "runtime image",
         "minilocker",
         "egress proxy image",
+        "image pins",
         "leftover containers",
         "data directory",
         "challenger model",

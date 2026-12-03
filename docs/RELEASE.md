@@ -13,6 +13,8 @@ How a release is made, and what has to be true before it is. The current version
 | The compose stack starts, answers, and refuses requests without a token | job `full`: `scripts/compose_smoke.py` |
 | Nothing is left behind by those runs | the hygiene check at the end of each pytest session (`tests/hygiene.py`), and the last step of `full` |
 | Dependencies are pinned, declared, used, and their licences fit | `tests/test_dependency_audit.py` |
+| Every package is named by hash in a lock that agrees with `pyproject.toml`; every base image is digest-pinned or listed as unpinned | `tests/test_lockfile.py`, `tests/test_image_pins.py` |
+| No known vulnerability in the locked packages that has not been looked at | the weekly `audit` workflow (`.github/workflows/audit.yml`); run it on demand before tagging |
 | Error messages leak no host path or Docker identifier | `tests/test_error_audit.py` |
 | Every promise in `SECURITY.md` has a test | `tests/test_security_doc.py` |
 | The website builds, has no network request and no placeholder | `python scripts/build_site.py --release`, `tests/test_site_*.py` |
@@ -24,7 +26,7 @@ On a clean clone of `main`, with Docker running:
 ```
 git clone --recurse-submodules https://github.com/<owner>/toolforge && cd toolforge
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev,sandbox]"
+pip install --require-hashes -r requirements.lock && pip install --no-deps -e .
 ruff check . && ruff format --check .
 python scripts/check_guide.py
 pytest -m "not docker and not llm and not attacks"
@@ -66,9 +68,12 @@ git tag -a v0.1.0 -m "ToolForge 0.1.0"
 git push origin v0.1.0
 ```
 
-4. On GitHub, create a release from the tag. Use the matching `CHANGELOG.md` section as the notes, and copy the "Known limits" paragraph into
-   them unchanged.
-5. Open the deployed site and check that the tour plays, that every link works and that no section shows a number with no source.
+4. Write the SBOM and attach it: `python scripts/make_sbom.py --out runs/sbom.json` on the tagged commit (set `SOURCE_DATE_EPOCH` to the commit's
+   time if you want a timestamp in it: `git log -1 --format=%ct`). It lists the locked packages and the base images; an image that
+   `images/digests.json` calls `unpinned` is listed without a digest.
+5. On GitHub, create a release from the tag. Use the matching `CHANGELOG.md` section as the notes, and copy the "Known limits" paragraph into
+   them unchanged, and add `runs/sbom.json`.
+6. Open the deployed site and check that the tour plays, that every link works and that no section shows a number with no source.
 
 ## Not checked by anything here
 

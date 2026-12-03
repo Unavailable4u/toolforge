@@ -33,6 +33,8 @@ sandbox = [
 dev = [
     "pytest==9.2.0",
     "ruff==0.17.5",
+    "uv==0.13.9",  # writes the hashed lock (docs/DEPENDENCIES.md, "The lock")
+    "pip-audit==2.10.1",  # the weekly vulnerability audit (.github/workflows/audit.yml)
 ]
 
 [project.scripts]
