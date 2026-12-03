@@ -12,7 +12,9 @@ it `FastMCP`); `DEVIATIONS.md` records this and the other differences. What this
 * over HTTP the whole application sits behind `netguard.NetGuard`: Host and Origin checks, a bearer token that is required on any
   non-loopback address. The SDK's own check (loopback only, exact values) is switched off in favour of NetGuard's, which is the same
   code the dashboard uses (P17);
-* with `expose_direct`, `direct.DirectCatalog` adds `tf_<name>` tools and a watcher publishes `ToolsListChanged`.
+* with `expose_direct`, `direct.DirectCatalog` adds `tf_<name>` tools and a watcher publishes `ToolsListChanged`;
+* every tool declares its annotations (`MetaTool.read_only`, `idempotent`, `open_world`) and an output schema (`schemas.OUTPUT_MODELS`), and with
+  `expose_resources` the server also offers resources and prompts (`resources.register_resources`).
 
 Nothing here imports `services.operator_actions` (`tests/test_server_tools.py` checks the source).
 
@@ -28,14 +30,14 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Annotated, Any
 
 import anyio
 import anyio.from_thread
 import anyio.to_thread
 import mcp_types as types
 from mcp.server.mcpserver import Context, MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 from mcp.server.subscriptions import InMemorySubscriptionBus, ToolsListChanged
 from mcp.server.transport_security import TransportSecuritySettings
 
@@ -50,8 +52,9 @@ from toolforge.errors import (
 )
 from toolforge.netguard import NetGuard, is_loopback, token_text
 from toolforge.registry import Registry
-from toolforge.server import fences
+from toolforge.server import fences, schemas
 from toolforge.server.direct import DirectCatalog, watch
+from toolforge.server.resources import register_resources
 from toolforge.server.tools import META_TOOLS, ToolService, enabled_tools
 from toolforge.services.builder import Builder
 from toolforge.services.chain import ChainRunner
@@ -77,17 +80,6 @@ CHAIN_INSTRUCTIONS = (
     " forge_chain runs a short fixed list of active tools in order in one call; a step can use an earlier step's output with "
     '{"$ref": "<step id>.output.<key>"}.'
 )
-READ_ONLY = {
-    "forge_find",
-    "forge_describe",
-    "forge_status",
-    "forge_list",
-    "forge_recipe",
-    "forge_runtime_info",
-    "forge_session_list",
-}
-# Tools that contact something outside this machine: `forge_build` and `forge_repair` (without a package) send text to the operator's model provider.
-OPEN_WORLD = {"forge_build", "forge_repair"}
 # Failures of the machine ToolForge runs on. The caller can do nothing about them and their text must not be forwarded.
 _SERVER_SIDE = (SandboxUnavailable, SandboxError, LedgerError, ConfigError)
 
@@ -111,11 +103,12 @@ def agent_message(exc: BaseException, ref: str) -> str:
     return f"an internal error stopped this request. It is not caused by your input: tell the operator [ref {ref}]"
 
 
-async def blocking(tool: str, work: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-    """Run `work` in a worker thread and turn any failure into a `ToolError` an agent can act on."""
+async def blocking(tool: str, work: Callable[[], Any], *, error: type[Exception] = ToolError) -> Any:
+    """Run `work` in a worker thread and turn any failure into an `error` (a `ToolError`; a `ResourceError` for a resource read) that an
+    agent can act on."""
     try:
         return await anyio.to_thread.run_sync(work, abandon_on_cancel=False)
-    except ToolError:
+    except (ToolError, ResourceError):
         raise
     except Exception as exc:
         ref = uuid.uuid4().hex[:8]
@@ -123,7 +116,20 @@ async def blocking(tool: str, work: Callable[[], dict[str, Any]]) -> dict[str, A
             log.info("%s refused (ref %s): [%s] %s", tool, ref, exc.code, exc.message)
         else:
             log.warning("%s failed (ref %s)", tool, ref, exc_info=True)
-        raise ToolError(agent_message(exc, ref)) from None
+        raise error(agent_message(exc, ref)) from None
+
+
+def reply(response: dict[str, Any]) -> types.CallToolResult:
+    """A tool's answer: the structured content, and the same JSON as text for a client that reads only text.
+
+    Handlers return this instead of a bare dict so that the reply stays exactly what `ToolService` built (the SDK would otherwise rebuild
+    it from the output model and add every optional field as null). The SDK still checks it against the tool's output model
+    (`schemas.OUTPUT_MODELS`) before it is sent.
+    """
+    return types.CallToolResult(
+        content=[types.TextContent(type="text", text=json.dumps(response, ensure_ascii=False))],
+        structured_content=response,
+    )
 
 
 def _progress_bridge(ctx: Context) -> Callable[[str, str, str | None], None]:
@@ -190,11 +196,7 @@ class ForgeServer(MCPServer):
         exposed = await anyio.to_thread.run_sync(catalog.entries)
         if own is None or not any(entry.tool_name == name for entry in exposed):
             raise ToolError(f"there is no tool called {fences.clean_text(name, 60)}")
-        response = await blocking(name, lambda: service.run(own, arguments or {}))
-        text = json.dumps(response, ensure_ascii=False)
-        return types.CallToolResult(
-            content=[types.TextContent(type="text", text=text)], structured_content=response
-        )
+        return reply(await blocking(name, lambda: service.run(own, arguments or {})))
 
 
 @dataclass
@@ -217,34 +219,38 @@ class ForgeApp:
 
 
 def _handlers(service: ToolService) -> dict[str, Callable[..., Any]]:
-    """One handler per tool. The parameters are what the model sees as the input schema, so they are typed and named for it."""
+    """One handler per tool. The parameters are what the model sees as the input schema, so they are typed and named for it.
 
-    async def forge_find(query: str, limit: int = 5) -> dict[str, Any]:
-        return await blocking("forge_find", lambda: service.find(query, limit))
+    Every handler returns `reply(...)`. Its return type is replaced by `register_tools` with the tool's output model, so the model each
+    tool advertises comes from `schemas.OUTPUT_MODELS` and nowhere else.
+    """
 
-    async def forge_describe(name: str, version: str | None = None) -> dict[str, Any]:
-        return await blocking("forge_describe", lambda: service.describe(name, version))
+    async def forge_find(query: str, limit: int = 5) -> types.CallToolResult:
+        return reply(await blocking("forge_find", lambda: service.find(query, limit)))
+
+    async def forge_describe(name: str, version: str | None = None) -> types.CallToolResult:
+        return reply(await blocking("forge_describe", lambda: service.describe(name, version)))
 
     async def forge_run(
         name: str, args: dict[str, Any], files: dict[str, Any] | None = None, session_id: str | None = None
-    ) -> dict[str, Any]:
-        return await blocking("forge_run", lambda: service.run(name, args, files, session_id))
+    ) -> types.CallToolResult:
+        return reply(await blocking("forge_run", lambda: service.run(name, args, files, session_id)))
 
-    async def forge_chain(steps: list[dict[str, Any]]) -> dict[str, Any]:
-        return await blocking("forge_chain", lambda: service.chain(steps))
+    async def forge_chain(steps: list[dict[str, Any]]) -> types.CallToolResult:
+        return reply(await blocking("forge_chain", lambda: service.chain(steps)))
 
-    async def forge_session_close(session_id: str) -> dict[str, Any]:
-        return await blocking("forge_session_close", lambda: service.session_close(session_id))
+    async def forge_session_close(session_id: str) -> types.CallToolResult:
+        return reply(await blocking("forge_session_close", lambda: service.session_close(session_id)))
 
-    async def forge_session_rewind(session_id: str, step: int) -> dict[str, Any]:
-        return await blocking("forge_session_rewind", lambda: service.session_rewind(session_id, step))
+    async def forge_session_rewind(session_id: str, step: int) -> types.CallToolResult:
+        return reply(await blocking("forge_session_rewind", lambda: service.session_rewind(session_id, step)))
 
-    async def forge_session_list(session_id: str | None = None) -> dict[str, Any]:
-        return await blocking("forge_session_list", lambda: service.session_list(session_id))
+    async def forge_session_list(session_id: str | None = None) -> types.CallToolResult:
+        return reply(await blocking("forge_session_list", lambda: service.session_list(session_id)))
 
-    async def forge_submit(package: dict[str, Any], ctx: Context) -> dict[str, Any]:
+    async def forge_submit(package: dict[str, Any], ctx: Context) -> types.CallToolResult:
         progress = _progress_bridge(ctx)
-        return await blocking("forge_submit", lambda: service.submit(package, progress))
+        return reply(await blocking("forge_submit", lambda: service.submit(package, progress)))
 
     async def forge_build(
         goal: str,
@@ -252,34 +258,38 @@ def _handlers(service: ToolService) -> dict[str, Callable[..., Any]]:
         examples: list[dict[str, Any]] | None = None,
         sample_files: dict[str, str] | None = None,
         constraints: str | None = None,
-    ) -> dict[str, Any]:
+    ) -> types.CallToolResult:
         note = _note_bridge(ctx)
-        return await blocking(
-            "forge_build", lambda: service.build(goal, examples, sample_files, constraints, note)
+        return reply(
+            await blocking(
+                "forge_build", lambda: service.build(goal, examples, sample_files, constraints, note)
+            )
         )
 
     async def forge_repair(
         name: str, problem: str, ctx: Context, package: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    ) -> types.CallToolResult:
         note = _note_bridge(ctx)
-        return await blocking("forge_repair", lambda: service.repair(name, problem, package, note))
+        return reply(await blocking("forge_repair", lambda: service.repair(name, problem, package, note)))
 
-    async def forge_report_problem(name: str, description: str, version: str | None = None) -> dict[str, Any]:
-        return await blocking(
-            "forge_report_problem", lambda: service.report_problem(name, description, version)
+    async def forge_report_problem(
+        name: str, description: str, version: str | None = None
+    ) -> types.CallToolResult:
+        return reply(
+            await blocking("forge_report_problem", lambda: service.report_problem(name, description, version))
         )
 
-    async def forge_status(name: str, version: str | None = None) -> dict[str, Any]:
-        return await blocking("forge_status", lambda: service.status(name, version))
+    async def forge_status(name: str, version: str | None = None) -> types.CallToolResult:
+        return reply(await blocking("forge_status", lambda: service.status(name, version)))
 
-    async def forge_list(status: str | None = None) -> dict[str, Any]:
-        return await blocking("forge_list", lambda: service.list_versions(status))
+    async def forge_list(status: str | None = None) -> types.CallToolResult:
+        return reply(await blocking("forge_list", lambda: service.list_versions(status)))
 
-    async def forge_recipe(kind: str) -> dict[str, Any]:
-        return await blocking("forge_recipe", lambda: service.recipe(kind))
+    async def forge_recipe(kind: str) -> types.CallToolResult:
+        return reply(await blocking("forge_recipe", lambda: service.recipe(kind)))
 
-    async def forge_runtime_info() -> dict[str, Any]:
-        return await blocking("forge_runtime_info", service.runtime_info)
+    async def forge_runtime_info() -> types.CallToolResult:
+        return reply(await blocking("forge_runtime_info", service.runtime_info))
 
     return {
         fn.__name__: fn
@@ -306,23 +316,32 @@ def _handlers(service: ToolService) -> dict[str, Callable[..., Any]]:
 def register_tools(server: MCPServer, service: ToolService, settings: Settings | None = None) -> None:
     """Register exactly the tools in `META_TOOLS` (without an optional tool whose setting is off, `tools.enabled_tools`).
 
-    A mismatch between the table and the handlers is a bug and stops the start.
+    The annotations come from the `MetaTool` fields and the output schema from `schemas.OUTPUT_MODELS`. A mismatch between the table, the
+    handlers and the output models is a bug and stops the start.
     """
     handlers = _handlers(service)
-    if set(handlers) != {tool.name for tool in META_TOOLS}:
+    names = {tool.name for tool in META_TOOLS}
+    if set(handlers) != names:
+        raise RuntimeError(f"META_TOOLS and the handlers differ: {sorted(set(handlers) ^ names)}")
+    if set(schemas.OUTPUT_MODELS) != names:
         raise RuntimeError(
-            f"META_TOOLS and the handlers differ: {sorted(set(handlers) ^ {tool.name for tool in META_TOOLS})}"
+            f"META_TOOLS and the output models differ: {sorted(set(schemas.OUTPUT_MODELS) ^ names)}"
         )
     offered = enabled_tools(settings or Settings())
     for tool in offered:
+        handler = handlers[tool.name]
+        # `Annotated[CallToolResult, Model]` is how the SDK is told "this tool returns its own result, and its structured content is a
+        # `Model`": it advertises the model's schema as `outputSchema` and checks every reply against it.
+        handler.__annotations__["return"] = Annotated[types.CallToolResult, schemas.OUTPUT_MODELS[tool.name]]
         server.add_tool(
-            handlers[tool.name],
+            handler,
             name=tool.name,
             description=tool.description,
             annotations=types.ToolAnnotations(
-                read_only_hint=tool.name in READ_ONLY,
+                read_only_hint=tool.read_only,
                 destructive_hint=False,
-                open_world_hint=tool.name in OPEN_WORLD,
+                idempotent_hint=tool.idempotent,
+                open_world_hint=tool.open_world,
             ),
         )
 
@@ -404,6 +423,10 @@ def build_server(
         **options,
     )
     register_tools(server, service, settings)
+    if settings.expose_resources:
+        register_resources(
+            server, service, settings, lambda tool, work: blocking(tool, work, error=ResourceError)
+        )
     if catalog is not None:
         server.attach_direct(catalog, service)
     return ForgeApp(server, service, registry, settings, closers)

@@ -159,6 +159,43 @@ tools in one call (no network, no secrets, no files); see [chains](CHAINS.md).
 
 There is no tool that approves, promotes, releases, rolls back or deletes anything. Those are operator actions.
 
+Every tool declares MCP annotations, so a client can tell what a call may do before it makes it. They are fields of `MetaTool`
+(`read_only`, `idempotent`, `open_world`; a tool cannot be added without deciding all three) and the table is generated from them:
+
+<!-- annotations:begin -->
+| Tool | Read only | Idempotent | Open world | Destructive |
+| --- | --- | --- | --- | --- |
+| `forge_find` | yes | yes | no | no |
+| `forge_describe` | yes | yes | no | no |
+| `forge_run` | no | no | yes | no |
+| `forge_submit` | no | yes | yes | no |
+| `forge_status` | yes | yes | no | no |
+| `forge_list` | yes | yes | no | no |
+| `forge_recipe` | yes | yes | no | no |
+| `forge_runtime_info` | yes | yes | no | no |
+| `forge_build` | no | no | yes | no |
+| `forge_repair` | no | no | yes | no |
+| `forge_report_problem` | no | no | no | no |
+| `forge_session_close` | no | yes | no | no |
+| `forge_session_rewind` | no | yes | no | no |
+| `forge_session_list` | yes | yes | no | no |
+| `forge_chain` | no | no | no | no |
+<!-- annotations:end -->
+
+*Read only* means the call changes nothing a client could notice. *Idempotent* means calling again with the same arguments has no further
+effect. *Open world* means the call can make a sandbox, or this server, reach a host outside this machine: a host an operator approved for
+a tool (`forge_run`), the package hosts the operator allows while a tool is built (`forge_submit`, and so `forge_build` and `forge_repair`),
+or the operator's model provider (`forge_build`, `forge_repair`). *Destructive* is `no` for every tool because nothing in ToolForge deletes
+anything. One caveat on `forge_status`: looking at a version whose approval request is overdue denies that request (it can only say no, and
+time would have done it anyway); it is still annotated read only.
+
+Every tool also advertises an **output schema** (`outputSchema` in `tools/list`), one pydantic model per tool in `toolforge.server.schemas`.
+The schemas are written never to be stricter than the reply: a field is required only when every reply carries it, a status or error type is a
+plain string, and extra keys are allowed. Text from a tool author or a tool run is a plain string whose fence markers are part of the text.
+A failed *call* of a tool (`ok: false`) is a normal reply and validates; a refused request (a bad argument, an unknown tool) is a tool error
+with a message and no structured content. The schemas add about 12,000 characters to `tools/list` (estimated 3,000 tokens; see
+`server/budget.py`).
+
 What an agent should expect:
 
 * `forge_find` lists only **active** tools, best match first. `confidence` says how much of the query's words the tool's name and
@@ -191,6 +228,24 @@ the registry every two seconds and sends a tools-list-changed notification when 
 another process). Clients on the 2026-07-28 protocol receive it through `subscriptions/listen`; clients on the 2025-11-25 protocol see the
 change the next time they list tools.
 
+### Resources and prompts (optional)
+
+Set `TOOLFORGE_EXPOSE_RESOURCES=true` and the server also offers, read only:
+
+* the resource template `toolforge://tools/{name}`: the sanitised manifest and call signature of the **active** version of a tool, the same
+  content as `forge_describe`. A tool that has no active version is not readable (`no_active_version`), an unknown name gets the error
+  `forge_describe` gives, and a name that is not a bare tool name (path characters, `@version`) is refused. The text is author text and is
+  cleaned, capped and scanned exactly as `forge_describe` does (a hostile description sets `flags: ["possible_injection"]`; it is not fenced,
+  because `forge_describe` does not fence it either);
+* the resource template `toolforge://recipes/{kind}`: the same documentation as `forge_recipe`, under the operator notice;
+* the prompt `forge_workflow`: the loop to follow (find, describe, run; otherwise build or submit; promotion is a person's decision) and the
+  list of the tools on this server;
+* the prompt `forge_tool_help` with one argument, `name`: what one tool does, takes and returns and how it is annotated.
+
+The prompts are written from the tool table, never from a typed list. A resource never runs anything, and the server package cannot import an
+operator function (a test reads its source). `resources/list` is empty: the server offers templates, and a client reads a URI it built from
+`forge_find` or `forge_list`.
+
 ## 6. Settings
 
 | Setting | Meaning |
@@ -199,6 +254,7 @@ change the next time they list tools.
 | `TOOLFORGE_SERVER_TOKEN` | required for any host that is not loopback; sent by clients as a bearer token |
 | `TOOLFORGE_SERVER_ALLOWED_HOSTS`, `TOOLFORGE_SERVER_ALLOWED_ORIGINS` | extra `Host` and `Origin` values to accept |
 | `TOOLFORGE_EXPOSE_DIRECT` | offer active tools as `tf_<name>` |
+| `TOOLFORGE_EXPOSE_RESOURCES` | also offer the resource templates and the two prompts (false) |
 | `TOOLFORGE_MAX_CONCURRENT_VERIFICATIONS` | how many `forge_submit` verifications run at once; more wait up to 30 seconds, then get *busy* |
 | `TOOLFORGE_LLM_BASE_URL`, `TOOLFORGE_LLM_MODEL`, `TOOLFORGE_LLM_API_KEY` | the builder model that `forge_build` asks; without them `forge_build` can only reuse an existing tool |
 | `TOOLFORGE_BUILDER_MAX_ROUNDS`, `TOOLFORGE_BUILDER_TOKEN_BUDGET` | how many times, and with how many model tokens in all, one build (or one repair) may ask for a package (4 and 60000) |

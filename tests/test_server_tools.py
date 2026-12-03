@@ -69,6 +69,11 @@ def test_the_server_works_on_the_legacy_protocol_too(env: Env) -> None:
     assert data(result)["count"] == 1
 
 
+def test_the_import_guard_reads_the_resources_and_schemas_modules() -> None:
+    scanned = {path.name for path in SERVER_DIR.glob("*.py")}
+    assert {"resources.py", "schemas.py"} <= scanned
+
+
 def test_server_never_imports_operator_actions() -> None:
     """The server package may not import `operator_actions` or any function named in `OPERATOR_ONLY`."""
     offenders: list[str] = []

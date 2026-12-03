@@ -8,15 +8,15 @@ from pathlib import Path
 import pytest
 
 from toolforge.config import Settings
-from toolforge.server.tools import META_TOOLS, tools_markdown
+from toolforge.server.tools import META_TOOLS, annotations_markdown, tools_markdown
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def table_in(path: Path) -> str:
+def table_in(path: Path, marker: str = "tools") -> str:
     text = path.read_text(encoding="utf-8")
-    match = re.search(r"<!-- tools:begin -->\n(.*?)\n<!-- tools:end -->", text, re.DOTALL)
-    assert match, f"{path.name} must wrap the tool table in tools:begin / tools:end markers"
+    match = re.search(rf"<!-- {marker}:begin -->\n(.*?)\n<!-- {marker}:end -->", text, re.DOTALL)
+    assert match, f"{path.name} must wrap the {marker} table in {marker}:begin / {marker}:end markers"
     return match.group(1)
 
 
@@ -24,6 +24,12 @@ def table_in(path: Path) -> str:
 def test_the_tool_table_matches_META_TOOLS(name: str) -> None:
     assert table_in(ROOT / name) == tools_markdown(), (
         f"{name} is out of date: replace the text between the tools markers with toolforge.server.tools.tools_markdown()"
+    )
+
+
+def test_the_annotations_table_matches_META_TOOLS() -> None:
+    assert table_in(ROOT / "docs" / "clients.md", "annotations") == annotations_markdown(), (
+        "docs/clients.md is out of date: replace the text between the annotations markers with toolforge.server.tools.annotations_markdown()"
     )
 
 
@@ -56,6 +62,7 @@ def test_the_clients_guide_names_the_server_settings() -> None:
         "server_allowed_hosts",
         "server_allowed_origins",
         "expose_direct",
+        "expose_resources",
     ):
         assert field in Settings.model_fields
         assert f"TOOLFORGE_{field.upper()}" in text, field

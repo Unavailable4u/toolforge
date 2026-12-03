@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     auto_promote: bool = True
     runtime_decoys: bool = True
     expose_direct: bool = False
+    # MCP resources (`toolforge://tools/{name}`, `toolforge://recipes/{kind}`) and prompts (`forge_workflow`, `forge_tool_help`), P26. Off by default:
+    # a client that does not use them sees neither.
+    expose_resources: bool = False
     approval_timeout_s: int = Field(900, gt=0)
     log_level: str = "INFO"
 
