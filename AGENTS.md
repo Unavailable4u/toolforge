@@ -94,6 +94,7 @@ example `fix-p05-timeout-mapping.patch`), commit subject `Fix Pxx: <summary>`, a
 * Keep third-party code out of `src/`. MiniLocker is used only through the adapter described in
   `docs/guide/03-minilocker-integration.md`.
 * The site under `site/` makes no external requests at build time or run time, shows no number that is not in a results
-  file, and says "Not measured yet" where a result does not exist.
+  file, and says "Not measured yet" where a result does not exist. A figure is committed only with the provenance that produced it
+  (`scripts/run_evidence.py`, then `scripts/publish_evidence.py`) and a test that recomputes it (`tests/test_site_data.py`).
 * Never put a real key, token or private data in the repository, in a test, in a ledger or in a prompt. Keys live in `.env`
   (git-ignored). If one is committed by mistake, say so immediately and tell the person to revoke it before anything else.

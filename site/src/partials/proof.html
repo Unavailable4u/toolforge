@@ -3,8 +3,9 @@
     <div class="prose">
       <h2 id="proof-title">Evidence: what has actually been measured</h2>
       <p class="summary">Every number in this section comes from a results file with its date, or it says Not measured yet.</p>
-      <p>A blank is honest and a made-up number is not, so a missing result is never drawn as zero. The data behind this page is <a href="data/results.json">results.json</a>, written on {{generated_on}}.</p>
+      <p>A blank is honest and a made-up number is not, so a missing result is never drawn as zero. The data behind this page is <a href="data/results.json">results.json</a>, written on {{generated_on}}, and where it came from is in <a href="data/evidence.json">evidence.json</a>.</p>
     </div>
+    {{evidence_meta}}
 
     <h3 id="proof-attacks">The Attack Lab</h3>
     <div class="prose">
@@ -25,6 +26,13 @@
       <p>ToolForge shows an agent a few meta-tools instead of listing every tool. This checks whether that keeps the model's context small as the registry grows, rather than assuming it.</p>
     </div>
     {{context_table}}
+
+    <h3 id="proof-challenger">The independent challenger (gate G5)</h3>
+    <div class="prose">
+      <p>Gate G5 asks a second language model for cases that might break a tool. How often does it block a tool that has a planted defect, and how often does it block an honest tool? The corpus is a set of pairs of small tools: each honest twin has a defective twin that differs by one planted change and still passes its author's own tests.</p>
+    </div>
+    {{challenger_meta}}
+    {{challenger_table}}
 
     <h3 id="proof-blast">What a Blast Radius report holds</h3>
     <div class="prose">

@@ -29,12 +29,20 @@ def script(name: str) -> ModuleType:
     return importlib.import_module(name)
 
 
-def sample_runs(root: Path, *, attacks: bool = True, bench: bool = True, context: bool = True) -> Path:
+def sample_runs(
+    root: Path, *, attacks: bool = True, bench: bool = True, context: bool = True, challenger: bool = False
+) -> Path:
     """A `runs/` directory shaped like the real one. Returns its path."""
     from toolforge.attacks.catalog import ATTACKS
     from toolforge.attacks.runner import AttackResult, write_json
 
     runs = root / "runs"
+    if challenger:
+        from evidence_helpers import challenger_run
+
+        folder = runs / "challenger" / "20261120T080000Z"
+        folder.mkdir(parents=True)
+        challenger_run(folder)
     if attacks:
         verdicts = ["inconclusive", "skipped"] + ["contained"] * (len(ATTACKS) - 2)
         results = [AttackResult(a.id, a.title, v, "evidence") for a, v in zip(ATTACKS, verdicts, strict=True)]

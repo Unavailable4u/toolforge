@@ -31,6 +31,7 @@ def test_with_nothing_measured_every_source_is_null(tmp_path: Path) -> None:
         "attacks": None,
         "bench": None,
         "context": None,
+        "challenger": None,
         "demo": None,
     }
 
@@ -43,12 +44,31 @@ def test_the_committed_snapshot_is_valid_and_honest() -> None:
     snapshot = json.loads((ROOT / "site" / "data" / "results.json").read_text(encoding="utf-8"))
     assert snapshot["schema"] == 1
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", snapshot["generated_at"])
-    assert set(snapshot) == {"schema", "generated_at", "attacks", "bench", "context", "demo"}
-    # No benchmark or attack result is committed to the repository (README, docs/KNOWN_LIMITATIONS.md).
-    assert snapshot["attacks"] is None and snapshot["bench"] is None and snapshot["context"] is None
+    assert set(snapshot) == {"schema", "generated_at", "attacks", "bench", "context", "challenger", "demo"}
     assert snapshot["demo"]["isolated"] is _recording_meta()["isolated"], (
         "run python scripts/build_site_data.py"
     )
+
+
+def test_every_committed_figure_is_null_or_recomputes_from_its_provenance() -> None:
+    """P32's rule: a figure is committed only with the run that produced it and rows that recompute it (scripts/publish_evidence.py)."""
+    problems = script("publish_evidence").check_committed(ROOT)
+    assert problems == [], "\n".join(problems)
+
+
+def test_a_figure_without_provenance_is_refused(tmp_path: Path) -> None:
+    publisher = script("publish_evidence")
+    root = tmp_path / "root"
+    (root / "site" / "data").mkdir(parents=True)
+    shutil.copy(ROOT / "site" / "data" / "evidence.json", root / "site" / "data" / "evidence.json")
+    snapshot = json.loads((ROOT / "site" / "data" / "results.json").read_text(encoding="utf-8"))
+    (root / "site" / "data" / "results.json").write_text(json.dumps(snapshot), encoding="utf-8")
+    assert publisher.check_committed(root) == []
+    build_data(
+        sample_runs(tmp_path), root / "site" / "data" / "results.json"
+    )  # a preview built from local runs
+    found = publisher.check_committed(root)
+    assert found and all("no run was published" in p for p in found)
 
 
 def test_sample_runs_are_read_into_the_documented_shape(tmp_path: Path) -> None:
@@ -75,6 +95,20 @@ def test_sample_runs_are_read_into_the_documented_shape(tmp_path: Path) -> None:
     assert sorted(context["sizes"], key=int) == ["10", "100"]
     assert context["sizes"]["10"]["meta"]["tokens"] > 0
     assert doc["demo"]["sandbox"] == _recording_meta()["sandbox"]
+
+
+def test_a_challenger_result_is_read_into_the_documented_shape(tmp_path: Path) -> None:
+    from evidence_helpers import challenger_run
+
+    out = tmp_path / "runs" / "challenger" / "20261203T090000Z"
+    out.mkdir(parents=True)
+    result = challenger_run(out)
+    block = build_data(tmp_path / "runs", tmp_path / "out.json")["challenger"]
+    assert block["run_id"] == "20261203T090000Z"
+    assert block["recall"] == {k: result["recall"][k] for k in ("successes", "trials", "rate", "wilson_95")}
+    assert block["runs"] == 1 and block["packages"] == result["corpus"]["packages"]
+    assert block["challenger_model"] == "sample-challenger-1"
+    assert "failing_cases" not in json.dumps(block)
 
 
 def test_the_newest_run_wins_and_the_clock_is_not_used(tmp_path: Path) -> None:
@@ -163,7 +197,8 @@ def test_with_nothing_measured_the_evidence_shows_no_figure(tmp_path: Path) -> N
 
 
 def test_with_results_every_figure_comes_from_results_json(tmp_path: Path) -> None:
-    results = build_data(sample_runs(tmp_path), tmp_path / "r.json")
+    results = build_data(sample_runs(tmp_path, challenger=True), tmp_path / "r.json")
+    assert results["challenger"] is not None
     dist = build_dist(tmp_path, results=results)
     page, text = _proof(dist)
     figures = page.section_html_fig["proof"]
@@ -172,7 +207,7 @@ def test_with_results_every_figure_comes_from_results_json(tmp_path: Path) -> No
     for figure in figures:
         assert figure in allowed, f"{figure!r} is on the page but cannot be derived from results.json"
     assert "contained" in text and "inconclusive" in text
-    assert "27.0.1" in text
+    assert "27.0.1" in text and "sample-challenger-1" in " ".join(text.split())
     html = (dist / "index.html").read_text(encoding="utf-8")
     assert 'class="nm"' not in html and "nm-block" not in html, (
         "everything was measured, so no hatched state should remain"

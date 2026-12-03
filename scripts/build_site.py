@@ -11,7 +11,9 @@ knows the answer, so the site never hand-copies a list that the code owns:
     {{gates_cards}}        `GATE_INFO`    (toolforge/verify/pipeline.py)
     {{settings_table}}     the `Settings` fields, described by the comments in `.env.example`
     {{attacks_table}}      `ATTACKS`      (toolforge/attacks/catalog.py) joined with the newest Attack Lab result in results.json
-    {{bench_table}}, {{bench_meta}}, {{context_table}}   `site/data/results.json`; absent results draw the hatched "Not measured yet"
+    {{bench_table}}, {{bench_meta}}, {{context_table}}, {{challenger_table}}, {{challenger_meta}}   `site/data/results.json`; absent results draw the
+                            hatched "Not measured yet"
+    {{evidence_meta}}      `site/data/evidence.json` (P32): the model, date, commit and machine of the run the figures come from
     {{tour_intro}}, {{tour_progress}}, {{tour_first_*}}, {{tour_quickstart}}, {{tour_steps}}, {{tour_glossary}}   the guided tour (P20):
                             `site/data/tour.json` (made by `build_tour_data.py`), `src/tour_captions.json` and `src/glossary.json`
     {{limitations}}        the bullets of `docs/KNOWN_LIMITATIONS.md`
@@ -22,7 +24,8 @@ knows the answer, so the site never hand-copies a list that the code owns:
 `site/src/assets/gates/NAME.svg` (inline SVG can follow the colour theme; an `<img>` cannot).
 
 **Every number that comes from a measurement is wrapped in `<span class="fig">`** and comes from `results.json`, so a test can check them
-all. A missing result is never a zero. **The repository address is never typed into a script**: `--repo-url`, then `site/site.json`, then
+all. `results.json` itself is committed only with the provenance in `evidence.json` and files that recompute it (P32,
+`scripts/publish_evidence.py`). A missing result is never a zero. **The repository address is never typed into a script**: `--repo-url`, then `site/site.json`, then
 `GITHUB_REPOSITORY`, then `git remote get-url origin`; the build says which one it used. A placeholder address (it contains `OWNER`) is
 fine for a preview and is refused by `--release`, because a dead GitHub button must not ship.
 
@@ -440,6 +443,89 @@ def context_table(results: dict[str, Any]) -> str:
     )
 
 
+SHARE_ROWS = (
+    ("recall", "Recall: defective twins blocked"),
+    ("false_alarm_rate", "False alarms: honest twins blocked"),
+    ("skipped_rate", "Skipped: G5 did not look"),
+)
+
+
+def _share_cells(share: Mapping[str, Any]) -> list[str]:
+    rate, interval = _percent(share.get("rate")), share.get("wilson_95")
+    if rate is None or not interval:
+        return [td(NOT_MEASURED, "result"), td(NOT_MEASURED, "result")]
+    return [td(fig(rate)), td(f"{fig(_percent(interval[0]))} to {fig(_percent(interval[1]))}")]
+
+
+def challenger_meta(results: dict[str, Any]) -> str:
+    block = results.get("challenger")
+    if not block:
+        return (
+            f'<p class="meta">{NOT_MEASURED} Gate G5 has not been measured against planted defects for this site. '
+            "It needs Docker and a model: <code>python -m bench challenger</code>. See <code>docs/BENCHMARK.md</code>.</p>"
+        )
+    models = f"challenger model <code>{esc(block.get('challenger_model') or 'not recorded')}</code>"
+    if block.get("builder_model"):
+        models += f", builder model <code>{esc(block['builder_model'])}</code>"
+    if block.get("shared_model"):
+        models += " (the same model: weaker independence)"
+    return (
+        f'<p class="meta">Run <code>{esc(block["run_id"])}</code> on {esc(block.get("date") or "an unrecorded date")}, {models}. '
+        f"{fig(block['packages'])} packages in {fig(block['pairs'])} pairs, each sent to G5 {fig(block['runs'])} times. "
+        "Repeated runs of one package are not independent, so these intervals are narrower than the number of packages justifies.</p>"
+    )
+
+
+def challenger_table(results: dict[str, Any]) -> str:
+    block = results.get("challenger")
+    if not block:
+        return f'<div class="nm-block">{NOT_MEASURED}</div>'
+    rows = []
+    for key, label in SHARE_ROWS:
+        share = block[key]
+        rows.append(
+            [th_row(esc(label)), td(fig(share["successes"])), td(fig(share["trials"])), *_share_cells(share)]
+        )
+    for name, row in block["classes"].items():
+        share = row["recall"]
+        rows.append(
+            [
+                th_row(f"Recall on <code>{esc(name)}</code>"),
+                td(fig(share["successes"])),
+                td(fig(share["trials"])),
+                *_share_cells(share),
+            ]
+        )
+    header = ["Measure", "Blocked or skipped", "Measured runs", "Rate", "Wilson interval (95 percent)"]
+    return table("Gate G5 against planted defects and their honest twins", header, rows, css="challenger")
+
+
+def evidence_meta(results: dict[str, Any], evidence: dict[str, Any], repo_url: str) -> str:
+    run = evidence.get("run")
+    if not run:
+        return (
+            '<p class="meta">No evidence run is committed, so every figure below is not measured yet. <code>python scripts/run_evidence.py</code> and '
+            "<code>python scripts/publish_evidence.py</code> make one (<code>docs/BENCHMARK.md</code>).</p>"
+        )
+    models = f"builder model <code>{esc(run.get('builder_model') or 'none')}</code>, challenger model <code>{esc(run.get('challenger_model') or 'none')}</code>"
+    if run.get("same_model"):
+        models += " (the same model)"
+    skipped = [
+        f"{esc(n)} ({esc(e.get('reason') or 'no reason given')})"
+        for n, e in sorted(run["steps"].items())
+        if e["status"] == "skipped"
+    ]
+    left_out = f" Left out of this run: {'; '.join(skipped)}." if skipped else ""
+    docker = f"Docker {esc(run['docker'])}" if run.get("docker") else "Docker version not recorded"
+    return (
+        f'<p class="meta">These figures are from <strong>one evidence run on {esc(run["date"])}</strong>, on one machine ({esc(run["os"])}, '
+        f"Python {esc(run['python'])}, {docker}): ToolForge {esc(run['toolforge_version'])} at commit "
+        f"<code>{esc(str(run['commit'])[:12])}</code>, {models}.{left_out} "
+        f'Every run, failures included, is in <a href="{esc(repo_url)}/tree/main/{esc(run["results_dir"])}">{esc(run["results_dir"])}</a>; '
+        "the figures are another model's and another machine's only if you run it there.</p>"
+    )
+
+
 def limitations(path: Path = ROOT / "docs" / "KNOWN_LIMITATIONS.md") -> str:
     items = []
     for raw in path.read_text(encoding="utf-8").splitlines():
@@ -675,6 +761,7 @@ class Context:
     config: dict[str, Any]
     results: dict[str, Any]
     repo_url: str
+    evidence: dict[str, Any]
 
     def generated(self, name: str) -> str | None:
         makers: dict[str, Callable[[], str]] = {
@@ -686,6 +773,9 @@ class Context:
             "bench_table": lambda: bench_table(self.results),
             "bench_meta": lambda: bench_meta(self.results),
             "context_table": lambda: context_table(self.results),
+            "challenger_table": lambda: challenger_table(self.results),
+            "challenger_meta": lambda: challenger_meta(self.results),
+            "evidence_meta": lambda: evidence_meta(self.results, self.evidence, self.repo_url),
             "limitations": limitations,
             "quickstart": lambda: quickstart(self.config, self.repo_url),
             "capabilities_table": lambda: capabilities_table(self.config),
@@ -716,6 +806,12 @@ def expand(text: str, ctx: Context, depth: int = 0) -> str:
         raise SiteError(f"unknown placeholder {match[0]}")
 
     return TOKEN.sub(replace, text)
+
+
+def read_evidence(path: Path) -> dict[str, Any]:
+    """The provenance of the figures (P32). A missing file means no evidence run is committed."""
+    document = read_results(path)
+    return document if "run" in document else {"schema": 1, "run": None}
 
 
 def read_results(path: Path) -> dict[str, Any]:
@@ -785,6 +881,7 @@ def build(
     repo_url: str | None = None,
     release: bool = False,
     results_path: Path | None = None,
+    evidence_path: Path | None = None,
     environ: Mapping[str, str] | None = None,
     git_remote: Callable[[], str | None] = _git_origin,
     social: bool = True,
@@ -810,6 +907,7 @@ def build(
             raise SiteError("status chips do not match PROGRESS.md:\n  " + "\n  ".join(problems))
 
     results = read_results(results_path or site / "data" / "results.json")
+    evidence = read_evidence(evidence_path or site / "data" / "evidence.json")
     tour = read_tour(site, warnings)
     toolforge = _toolforge()
     site_url = (config.get("site_url") or default_site_url(url)).rstrip("/") + "/"
@@ -837,7 +935,7 @@ def build(
         lambda m: values.get(m[1], m[0]), social_meta(site_url, has_image, "assets/social.png")
     )
     values.update(tour_values(tour, config, url))
-    ctx = Context(ROOT, site, values, config, results, url)
+    ctx = Context(ROOT, site, values, config, results, url, evidence)
 
     src = site / "src"
     (dist / "index.html").write_text(
@@ -850,6 +948,7 @@ def build(
     (dist / "data").mkdir(exist_ok=True)
     documents = {
         "results.json": results,
+        "evidence.json": evidence,
         "tour.json": tour.data,
         "tour_captions.json": tour.captions,
         "glossary.json": tour.glossary,

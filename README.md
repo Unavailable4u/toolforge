@@ -125,7 +125,10 @@ It is a separate process from `toolforge serve`; an agent has no route to it. Se
   ToolForge, with Wilson 95 percent intervals. `python -m bench context` needs neither Docker nor a model. [docs/BENCHMARK.md](docs/BENCHMARK.md).
 * **The Attack Lab:** `toolforge attacks run` plays a catalogue of hostile tool authors against the pipeline and the sandbox and says what was
   contained, what breached and what was inconclusive. [docs/ATTACKS.md](docs/ATTACKS.md).
-* **No results are committed.** Numbers appear only when you run these; a figure that was not measured is written "not measured", never 0.
+* **Results are committed only with their provenance.** `python scripts/run_evidence.py` runs every measurement once and
+  `python scripts/publish_evidence.py` commits what it can recompute: the model, the date, the commit and the machine go beside every figure
+  (`site/data/evidence.json`, `docs/results/`). They are one machine's, one model's and one date's. A figure that was not measured is
+  written "not measured", never 0, and the repository says so until a run is published.
 
 ## MiniLocker
 

@@ -1,6 +1,7 @@
 {
   "attacks": null,
   "bench": null,
+  "challenger": null,
   "context": null,
   "demo": {
     "agent": "scripted",

@@ -123,6 +123,7 @@ def test_the_build_writes_the_expected_files_and_leaves_no_placeholder(tmp_path:
     assert names == [
         "app.js",
         "assets/favicon.svg",
+        "data/evidence.json",
         "data/glossary.json",
         "data/results.json",
         "data/tour.json",

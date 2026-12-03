@@ -235,6 +235,28 @@ reason. No change so far: **no measured run has been made yet**, so there are no
 `python -m bench report --out DIR` rebuilds `summary.json` and `report.md` from the raw files, `context.json` and `attacks.json` in
 `DIR`. Nothing is dropped: failed runs, budget stops and harness errors (`error`) all count as runs that did not succeed.
 
+## Evidence runs (P32)
+
+Until P32 the repository committed no figure. It still commits none without its provenance. `scripts/run_evidence.py` runs, once each and
+in this order, `toolforge doctor`, `toolforge attacks run --json`, `python -m bench context`, the benchmark (`--config all`, 5 runs, seed
+1) and `python -m bench challenger` (3 runs, seed 1), into `runs/evidence/<UTC time>/` with an `evidence.json` manifest: the ToolForge
+version and commit, the MiniLocker pin, Python, Docker and the OS, the builder and challenger models (and whether they are one model),
+the prompt hash, the seed, the run counts, the times, and for every step whether it ran, was skipped (with its reason) or failed. It refuses
+a working tree with uncommitted changes. There is no retry option: a step that fails is recorded as failed and the run is never published.
+
+```
+python scripts/run_evidence.py                          # needs Docker and a model: run by the person
+python scripts/publish_evidence.py runs/evidence/<the run>
+python scripts/publish_evidence.py --check              # what tests/test_site_data.py runs
+```
+
+`publish_evidence.py` recomputes every figure from the per-run files with this harness's own functions and requires exact agreement with
+the summary the run wrote, refuses a run directory with runs missing from it, and writes only allowlisted fields: `docs/results/<date>/`
+(`attacks.json`, `bench.json`, `context.json`, `challenger.json`, each with every run's row, failures included), `docs/results/<date>.md`,
+`site/data/results.json` and `site/data/evidence.json`. No text a model or a tool wrote reaches a committed file. A breached attack is
+published as a breach and listed under Findings. A partial run (a step skipped) is refused unless `--allow-partial`; its missing blocks stay
+`null`. Differences are called supported only when the intervals do not overlap.
+
 ## What this does not show
 
 * How other models, prompts, budgets, operators or tasks would do. The forge numbers depend on the scripted operator, which promotes
@@ -253,3 +275,7 @@ run with a model against the Docker sandbox, including the acceptance run
 
 Challenger evaluation (P28, 2026-12-03): the dry run and `tests/test_bench_challenger.py` were run, with scripted models and the corpus
 on the host. **Not run:** `python -m bench challenger --runs 3`, so G5's recall and false-alarm rate are still not measured.
+
+Evidence run (P32, 2026-12-04): `scripts/run_evidence.py` and `scripts/publish_evidence.py` were tested with a generated sample run, a stand-in
+for the commands and the repository's own writers. **Not run:** `python scripts/run_evidence.py` itself, which needs Docker and a model, so
+no figure is committed yet.
