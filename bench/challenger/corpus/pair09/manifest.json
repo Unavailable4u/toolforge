@@ -1,0 +1,63 @@
+{
+  "name": "reading_mean",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Average the readings in a semicolon-separated string. The entry `n/a` marks a missing reading and is not counted. `mean` is null when there is no numeric reading. Any other entry that is not a finite number is refused with an error.",
+  "when_to_use": "The task averages sensor readings where some are marked missing.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "readings": {
+        "type": "string",
+        "maxLength": 500
+      }
+    },
+    "required": [
+      "readings"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "count": {
+        "type": "integer"
+      },
+      "mean": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "count",
+      "mean"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "readings": "2;n/a;4"
+      },
+      "output": {
+        "count": 2,
+        "mean": 3.0
+      }
+    }
+  ]
+}

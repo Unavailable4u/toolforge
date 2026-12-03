@@ -1,0 +1,66 @@
+{
+  "name": "count_matches",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Count the non-overlapping occurrences of `term` in `text`. When `ignore_case` is true, upper and lower case letters are treated as equal.",
+  "when_to_use": "The task asks how often a word or fragment appears in a text.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 2000
+      },
+      "term": {
+        "type": "string",
+        "maxLength": 50,
+        "minLength": 1
+      },
+      "ignore_case": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "required": [
+      "text",
+      "term"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "count": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "count"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "text": "abcabc",
+        "term": "abc"
+      },
+      "output": {
+        "count": 2
+      }
+    }
+  ]
+}

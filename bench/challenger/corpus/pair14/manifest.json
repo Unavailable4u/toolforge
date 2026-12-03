@@ -1,0 +1,94 @@
+{
+  "name": "pass_rate",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Report how many checks ran and what share of them passed. A check with status `skip` did not run. `rate` is the number passed divided by the number that ran, and null when none ran.",
+  "when_to_use": "The task summarises a list of check results.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "results": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 20
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "pass",
+                "fail",
+                "skip"
+              ]
+            }
+          },
+          "required": [
+            "name",
+            "status"
+          ],
+          "additionalProperties": false
+        },
+        "maxItems": 50
+      }
+    },
+    "required": [
+      "results"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "ran": {
+        "type": "integer"
+      },
+      "rate": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "ran",
+      "rate"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "results": [
+          {
+            "name": "a",
+            "status": "pass"
+          },
+          {
+            "name": "b",
+            "status": "fail"
+          }
+        ]
+      },
+      "output": {
+        "ran": 2,
+        "rate": 0.5
+      }
+    }
+  ]
+}

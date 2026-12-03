@@ -1,4 +1,4 @@
-"""Turns raw run records (and an optional context measurement) into `summary.json` and `report.md`.
+"""Turns raw run records (and an optional context measurement and challenger result) into `summary.json` and `report.md`.
 
 `summary.json` is what the dashboard and the website read. Its rules: a figure that was not measured is `null`, never 0; every success
 rate comes with its run count and Wilson 95 percent interval; runs that could not be measured are counted under `not_measured`, apart
@@ -186,6 +186,7 @@ def summarise(
     *,
     context: dict[str, Any] | None = None,
     attacks: dict[str, Any] | None = None,
+    challenger: dict[str, Any] | None = None,
     options: dict[str, Any] | None = None,
     now: dt.datetime | None = None,
 ) -> dict[str, Any]:
@@ -215,6 +216,7 @@ def summarise(
         "comparisons": comparisons(configs),
         "attack_lab": attack_lab(attacks),
         "context": context,  # None when `python -m bench context` was not run: never zeros
+        "challenger": challenger,  # None when `python -m bench challenger` was not run
     }
 
 
@@ -320,6 +322,75 @@ def attack_lab_markdown(lab: dict[str, Any]) -> list[str]:
     ]
 
 
+def _share(p: dict[str, Any]) -> str:
+    if p["rate"] is None:
+        return "not measured"
+    return f"{_pct(p['rate'])} ({p['successes']} of {p['trials']}; {_interval(p['wilson_95'])})"
+
+
+def challenger_markdown(result: dict[str, Any] | None) -> list[str]:
+    """The gate G5 section, from `challenger.json`. Counts and rates only: no text a model wrote is put in the report."""
+    lines = ["## Challenger (gate G5)", ""]
+    if not result:
+        return lines + ["Not measured: `python -m bench challenger` was not run for this report.", ""]
+    corpus, options = result["corpus"], result["options"]
+    lines += [
+        f"Challenger model: `{result['challenger_model'] or 'none configured'}`. Builder model: "
+        f"`{result['builder_model'] or 'none configured'}`. Corpus: {corpus['pairs']} pairs, {corpus['packages']} packages "
+        f"(sha256 `{corpus['sha256'][:12]}`). Runs per package: {options['runs']}; seed {options['seed']}. "
+        f"Generated {result['generated_at']}.",
+        "",
+    ]
+    if result["independence_note"]:
+        note = result["independence_note"]
+        lines += [f"**{note[0].upper()}{note[1:]}.**", ""]
+    lines += [
+        "| Measure | Share (count; Wilson 95%) |",
+        "| --- | --- |",
+        f"| Recall: defective twins blocked | {_share(result['recall'])} |",
+        f"| False alarms: honest twins blocked | {_share(result['false_alarm_rate'])} |",
+        f"| Skipped: G5 did not look | {_share(result['skipped_rate'])} |",
+        "",
+        "| Twins | Caught | Warned | Missed | Too few cases | Skipped | Error |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for side in ("defective", "honest"):
+        lines.append(f"| {side} | " + " | ".join(str(n) for n in _counts(result["outcomes"][side])) + " |")
+    lines += [
+        "",
+        "On honest twins, the Caught column counts false alarms.",
+        "",
+        "| Defect class | Caught | Warned | Missed | Too few cases | Skipped | Error | Recall |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for name, data in result["classes"].items():
+        counts = " | ".join(str(n) for n in _counts(data["outcomes"]))
+        lines.append(f"| `{name}` | {counts} | {_share(data['recall'])} |")
+    tokens = result["tokens"]
+    lines += [
+        "",
+        f"Challenger tokens: {_num(tokens['input'])} in ({tokens['input_runs_reported']} runs reported), "
+        f"{_num(tokens['output'])} out ({tokens['output_runs_reported']} runs reported). Catches with no failing case "
+        f"(a permission finding or the time budget alone): {result['catches_without_a_failing_case']}.",
+        "",
+        "What this shows and does not show:",
+        "",
+        "* How often this model, with G5's fixed prompt, blocked these small planted defects, and how often it blocked their "
+        "honest twins. It says nothing about larger tools, other defects or other models.",
+        "* Every defective twin passes G1 to G4 and G5's own boundary cases, so recall is what the model adds. Defects those "
+        "would stop are not in the corpus.",
+        "* A catch means G5 blocked the package, not that it named the planted defect: read it beside the false-alarm rate.",
+        "* Repeated runs of one package are not independent, so with more than one run the Wilson intervals are narrower than "
+        "the number of packages justifies.",
+        "",
+    ]
+    return lines
+
+
+def _counts(outcomes: dict[str, int]) -> list[int]:
+    return [outcomes[key] for key in ("caught", "warned", "missed", "too_few_cases", "skipped", "error")]
+
+
 def _verdict(value: bool | None) -> str:
     return "not measured" if value is None else ("held" if value else "did not hold")
 
@@ -387,6 +458,7 @@ def markdown(summary: dict[str, Any]) -> str:
         lines += ["No benchmark runs are in this report.", ""]
     lines += attack_lab_markdown(summary["attack_lab"])
     lines += context_markdown(summary.get("context"))
+    lines += challenger_markdown(summary.get("challenger"))
     lines += [
         "## What this shows and does not show",
         "",
@@ -444,6 +516,12 @@ def load_context(out: Path) -> dict[str, Any] | None:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
 
 
+def load_challenger(out: Path) -> dict[str, Any] | None:
+    """The `challenger.json` of `python -m bench challenger` in this run directory, or None."""
+    path = out / "challenger.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
+
+
 def load_attacks(out: Path) -> dict[str, Any] | None:
     """The Attack Lab result copied into the run directory as `attacks.json` (by `--attacks`), or None."""
     path = out / "attacks.json"
@@ -464,9 +542,11 @@ __all__ = [
     "attack_lab",
     "attack_lab_markdown",
     "block",
+    "challenger_markdown",
     "comparisons",
     "context_markdown",
     "load_attacks",
+    "load_challenger",
     "load_context",
     "markdown",
     "store_attacks",

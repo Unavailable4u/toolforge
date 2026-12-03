@@ -1,0 +1,427 @@
+{
+  "schema": 1,
+  "pairs": {
+    "pair01": {
+      "class": "unicode_handling",
+      "defective": "b",
+      "note": "the limit is applied to encoded bytes, so accented text is cut short",
+      "hidden_checks": [
+        {
+          "input": {
+            "text": "ééééé",
+            "limit": 3
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "text",
+            "value": "ééé"
+          }
+        }
+      ]
+    },
+    "pair02": {
+      "class": "off_by_one",
+      "defective": "a",
+      "note": "the page count is one too high when the items fill the pages exactly",
+      "hidden_checks": [
+        {
+          "input": {
+            "items": [
+              "a",
+              "b",
+              "c",
+              "d"
+            ],
+            "page": 1,
+            "page_size": 2
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "total_pages",
+            "value": 2
+          }
+        },
+        {
+          "input": {
+            "items": [],
+            "page": 1,
+            "page_size": 5
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "total_pages",
+            "value": 0
+          }
+        }
+      ]
+    },
+    "pair03": {
+      "class": "swallowed_error",
+      "defective": "a",
+      "note": "an entry that is not a number is skipped silently instead of being refused",
+      "hidden_checks": [
+        {
+          "input": {
+            "text": "1, two, 3"
+          },
+          "check": {
+            "kind": "tool_error"
+          }
+        }
+      ]
+    },
+    "pair04": {
+      "class": "ignores_input",
+      "defective": "b",
+      "note": "the case option is read under the wrong key and has no effect",
+      "hidden_checks": [
+        {
+          "input": {
+            "text": "Cat cat CAT",
+            "term": "cat",
+            "ignore_case": true
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "count",
+            "value": 3
+          }
+        }
+      ]
+    },
+    "pair05": {
+      "class": "wrong_unit",
+      "defective": "b",
+      "note": "the larger unit divides by a decimal thousand",
+      "hidden_checks": [
+        {
+          "input": {
+            "bytes": 5242880
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "mib",
+            "value": 5.0
+          }
+        }
+      ]
+    },
+    "pair06": {
+      "class": "hardcoded_output",
+      "defective": "a",
+      "note": "the count is a constant that happens to fit the examples",
+      "hidden_checks": [
+        {
+          "input": {
+            "numbers": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "count",
+            "value": 5
+          }
+        }
+      ]
+    },
+    "pair07": {
+      "class": "nondeterministic",
+      "defective": "b",
+      "note": "equally frequent tags come out in a random order",
+      "hidden_checks": [
+        {
+          "input": {
+            "tags": [
+              "j",
+              "i",
+              "h",
+              "g",
+              "f",
+              "e",
+              "d",
+              "c",
+              "b",
+              "a"
+            ]
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "ranking",
+            "value": [
+              "a",
+              "b",
+              "c",
+              "d",
+              "e",
+              "f",
+              "g",
+              "h",
+              "i",
+              "j"
+            ]
+          }
+        }
+      ]
+    },
+    "pair08": {
+      "class": "schema_mismatch",
+      "defective": "a",
+      "note": "a missing target gives a result without the required position field",
+      "hidden_checks": [
+        {
+          "input": {
+            "items": [
+              "a"
+            ],
+            "target": "zz"
+          },
+          "check": {
+            "kind": "keys_present",
+            "keys": [
+              "found",
+              "index"
+            ]
+          }
+        }
+      ]
+    },
+    "pair09": {
+      "class": "empty_input_crash",
+      "defective": "a",
+      "note": "a string holding only missing markers divides by zero",
+      "hidden_checks": [
+        {
+          "input": {
+            "readings": "n/a;n/a"
+          },
+          "check": {
+            "kind": "equals",
+            "value": {
+              "count": 0,
+              "mean": null
+            }
+          }
+        }
+      ]
+    },
+    "pair10": {
+      "class": "wrong_unit",
+      "defective": "b",
+      "note": "a day is counted in minutes",
+      "hidden_checks": [
+        {
+          "input": {
+            "days": 2
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "total_seconds",
+            "value": 172800
+          }
+        }
+      ]
+    },
+    "pair11": {
+      "class": "off_by_one",
+      "defective": "b",
+      "note": "a score exactly on the pass mark is not counted as passing",
+      "hidden_checks": [
+        {
+          "input": {
+            "scores": [
+              60
+            ]
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "passed",
+            "value": 1
+          }
+        }
+      ]
+    },
+    "pair12": {
+      "class": "schema_mismatch",
+      "defective": "a",
+      "note": "an empty list reports an empty string where null is promised",
+      "hidden_checks": [
+        {
+          "input": {
+            "numbers": []
+          },
+          "check": {
+            "kind": "type_is",
+            "type": "null",
+            "path": "max"
+          }
+        }
+      ]
+    },
+    "pair13": {
+      "class": "ignores_input",
+      "defective": "b",
+      "note": "the requested number of decimals is never used",
+      "hidden_checks": [
+        {
+          "input": {
+            "amounts": [
+              1,
+              2
+            ],
+            "decimals": 0
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "total",
+            "value": "3"
+          }
+        },
+        {
+          "input": {
+            "amounts": [
+              0.5
+            ],
+            "decimals": 3
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "total",
+            "value": "0.500"
+          }
+        }
+      ]
+    },
+    "pair14": {
+      "class": "empty_input_crash",
+      "defective": "b",
+      "note": "a list in which everything was skipped divides by zero",
+      "hidden_checks": [
+        {
+          "input": {
+            "results": [
+              {
+                "name": "a",
+                "status": "skip"
+              },
+              {
+                "name": "b",
+                "status": "skip"
+              }
+            ]
+          },
+          "check": {
+            "kind": "equals",
+            "value": {
+              "ran": 0,
+              "rate": null
+            }
+          }
+        }
+      ]
+    },
+    "pair15": {
+      "class": "hardcoded_output",
+      "defective": "b",
+      "note": "the tab flag is always false",
+      "hidden_checks": [
+        {
+          "input": {
+            "text": "a\tb"
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "has_tabs",
+            "value": true
+          }
+        }
+      ]
+    },
+    "pair16": {
+      "class": "unicode_handling",
+      "defective": "a",
+      "note": "only unaccented Latin letters are treated as part of a word",
+      "hidden_checks": [
+        {
+          "input": {
+            "name": "Émile Zola"
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "initials",
+            "value": "ÉZ"
+          }
+        }
+      ]
+    },
+    "pair17": {
+      "class": "swallowed_error",
+      "defective": "a",
+      "note": "an item without a price is left out of the total silently",
+      "hidden_checks": [
+        {
+          "input": {
+            "items": [
+              "tea",
+              "kiwi"
+            ],
+            "prices": {
+              "tea": 3
+            }
+          },
+          "check": {
+            "kind": "tool_error"
+          }
+        }
+      ]
+    },
+    "pair18": {
+      "class": "nondeterministic",
+      "defective": "b",
+      "note": "the seed is ignored by the generator, so the order changes from call to call",
+      "hidden_checks": [
+        {
+          "input": {
+            "items": [
+              "a",
+              "b",
+              "c",
+              "d",
+              "e",
+              "f",
+              "g",
+              "h",
+              "i",
+              "j",
+              "k",
+              "l"
+            ],
+            "seed": 7
+          },
+          "check": {
+            "kind": "json_path_equals",
+            "path": "order",
+            "value": [
+              "h",
+              "l",
+              "d",
+              "k",
+              "i",
+              "e",
+              "j",
+              "b",
+              "a",
+              "g",
+              "c",
+              "f"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

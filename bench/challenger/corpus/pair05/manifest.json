@@ -1,0 +1,61 @@
+{
+  "name": "size_report",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Express a number of bytes in binary units: `kib` (1 KiB is 1024 bytes) and `mib` (1 MiB is 1024 KiB), each rounded to three decimal places.",
+  "when_to_use": "The task has a size in bytes and wants it in KiB and MiB.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "bytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000000000000
+      }
+    },
+    "required": [
+      "bytes"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "kib": {
+        "type": "number"
+      },
+      "mib": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "kib",
+      "mib"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "bytes": 2048
+      },
+      "output": {
+        "kib": 2.0,
+        "mib": 0.002
+      }
+    }
+  ]
+}

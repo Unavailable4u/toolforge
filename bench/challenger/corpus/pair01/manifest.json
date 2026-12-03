@@ -1,0 +1,67 @@
+{
+  "name": "truncate_text",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Cut a piece of text to at most `limit` characters and say whether anything was removed.",
+  "when_to_use": "The task has text that must fit a length limit counted in characters.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 1000
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 200
+      }
+    },
+    "required": [
+      "text",
+      "limit"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "truncated": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "text",
+      "truncated"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "text": "hello world",
+        "limit": 5
+      },
+      "output": {
+        "text": "hello",
+        "truncated": true
+      }
+    }
+  ]
+}

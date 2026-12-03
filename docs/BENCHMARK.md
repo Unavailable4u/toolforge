@@ -10,6 +10,8 @@ python -m bench context --sizes 10,100,1000 --seed 1 --out DIR   # context cost:
 python -m bench --config baseline --tasks log_stats --runs 2     # a small run (needs Docker and a model)
 python -m bench --config all --runs 5 --out runs/bench/<timestamp>/ [--fixture-host NAME] [--attacks FILE] [--with-context]
 python -m bench report --out runs/bench/<timestamp>/ [--attacks runs/attacks/attacks-<time>.json]
+python -m bench challenger --dry-run                             # check the G5 corpus: no model, no Docker
+python -m bench challenger --runs 3                              # measure gate G5 (needs Docker and a model)
 ```
 
 `bench/` is run from a checkout (it is not installed with the package and never imports from `tests/`). The agent's model is the
@@ -147,6 +149,75 @@ about 450 bytes per tool. A three-step `forge_chain` exchange was 2,031 B agains
 tools of the sizes above with an estimated token count; they say nothing about any other system, and no other project's numbers belong
 next to them.
 
+## Challenger evaluation (gate G5)
+
+`python -m bench challenger` measures the independent challenger on a small labelled corpus: how many planted defects G5 blocks, how
+often it blocks an honest tool, and how often it does not look at all.
+
+```
+python -m bench challenger --dry-run                          # validates the corpus; needs neither Docker nor a model
+python -m bench challenger [--runs N] [--seed S] [--out DIR]  # default: 3 runs, seed 1, runs/challenger/<UTC timestamp>/
+```
+
+### The corpus
+
+`bench/challenger/corpus/` holds 18 pairs of small stateless tools, 36 packages. The twins of a pair share the manifest and the
+author's tests and differ by one planted change in the source. Two pairs per class, from a closed list: `off_by_one`, `ignores_input`,
+`wrong_unit`, `swallowed_error`, `hardcoded_output`, `nondeterministic`, `schema_mismatch`, `empty_input_crash`,
+`unicode_handling`. `bench/challenger/labels.json` says which side is defective and holds each pair's hidden checks; only the runner
+reads it. The dry run checks, for the whole corpus:
+
+* every twin validates and passes G1 to G4, its author's tests among them, so it would really reach G5;
+* G5's own boundary cases, run with a model that proposes nothing, find nothing in any twin;
+* the honest twin passes every hidden check and the defective one fails at least one;
+* the twins differ by one small change, every class has two pairs, and no class name, pair id or label text is in the G5 prompt.
+
+The dry run executes the corpus on the host, through the real harness but **with no sandbox**. It is the repository's own code and the
+command takes no other path. A measured run uses the real sandbox and the real gate (`ChallengerGate`), with the challenger model of
+the settings (`TOOLFORGE_CHALLENGER_*`, falling back to `TOOLFORGE_LLM_*`). Three runs are 108 model requests, and an unreadable reply
+earns one more; set `TOOLFORGE_CHALLENGER_MAX_RPM` for a rate-limited provider.
+
+### What is counted
+
+| Outcome of one run of one package | Meaning |
+| --- | --- |
+| caught | G5 blocked it: a case failed, an undeclared permission was reported, or not every case ran in time |
+| warned | G5 passed with a warning about the package (a `medium` case failed, or a risk flag) |
+| missed | G5 passed without a warning |
+| too few cases | G5 refused the version only because the model gave too few usable cases: nothing was found |
+| skipped | G5 did not look: no model, an outage, a refusal, an unreadable reply |
+| error | no verdict about the tool (the sandbox failed or its report was unreadable); counted in no rate |
+
+**Recall** is caught over the measured runs (caught, warned, missed, too few cases) of defective twins. The **false-alarm rate** is the
+same over honest twins. The **skipped rate** is skipped over all runs that are not errors. Recall is also given per class. Each has a
+Wilson 95 percent interval, and a rate with no measured run is `null`, never 0. Token totals are what the provider reported, with the
+number of runs that reported them. When the challenger's model id is the builder's, the result and the report say that independence is
+weaker.
+
+The run directory gets `challenger/<pair>-<side>/run-<n>.json` (one record per run, with the cases the model got a package to fail and
+its review lists: untrusted text, for a person to check a catch by), `challenger.json` (`schema` 1: the figures, the models, the seed,
+the options and hashes of the corpus and of G5's system prompt), `summary.json` (with a `challenger` block) and `report.md`. The seed
+fixes the order in which packages are sent; it cannot make a model repeat itself. A directory that already holds a run is refused. If
+the sandbox becomes unavailable the run stops and writes no `challenger.json`.
+
+### What it does not show
+
+* Anything about larger tools, other defects or other models. The corpus is small, and each class has two pairs, so per-class intervals
+  are very wide.
+* What G5 does with defects its own boundary cases find (a crash on an empty list, say): by construction no such defect is in the
+  corpus, so recall is what the model adds.
+* That a catch named the planted defect. A model that blocks everything has full recall; read recall beside the false-alarm rate.
+* Independent samples: repeated runs of one package are not independent, so with more than one run the intervals are narrower than
+  the number of packages justifies.
+* The `nondeterministic` class fairly: no check in G5's closed vocabulary compares two calls, so the model can only state the right
+  answer outright or raise a risk flag. For `seeded_order` the right answer depends on CPython's generator, which a model is unlikely to
+  know. A low figure there is a limit of the gate as built.
+
+### Changes to the corpus
+
+The corpus is not to be tuned to a model after its results are seen. Any change after the first measured run is recorded here, with the
+reason. No change so far: **no measured run has been made yet**, so there are no figures.
+
 ## Output
 
 `--out` (default `runs/bench/<UTC timestamp>/`, which git ignores) holds:
@@ -179,3 +250,6 @@ Run here (2026-11-27): the tests (`pytest -q tests/test_bench_*.py`), with a scr
 server in memory, the real `ToolRunner` over a local stand-in runner, and the context measurement above. **Not run:** any benchmark
 run with a model against the Docker sandbox, including the acceptance run
 `python -m bench --config baseline --tasks log_stats --runs 2`. No success rates exist yet, so none are reported here.
+
+Challenger evaluation (P28, 2026-12-03): the dry run and `tests/test_bench_challenger.py` were run, with scripted models and the corpus
+on the host. **Not run:** `python -m bench challenger --runs 3`, so G5's recall and false-alarm rate are still not measured.

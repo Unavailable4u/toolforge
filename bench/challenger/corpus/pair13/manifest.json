@@ -1,0 +1,69 @@
+{
+  "name": "format_total",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Add up a list of amounts and write the total as text with exactly `decimals` digits after the decimal point (2 when not given; no point when 0).",
+  "when_to_use": "The task needs a total written with a chosen number of decimals.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "amounts": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+        },
+        "maxItems": 100
+      },
+      "decimals": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 6,
+        "default": 2
+      }
+    },
+    "required": [
+      "amounts"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "total": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "total"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "amounts": [
+          1.5,
+          2.25
+        ]
+      },
+      "output": {
+        "total": "3.75"
+      }
+    }
+  ]
+}

@@ -1,14 +1,16 @@
-"""`python -m bench`: run the benchmark, measure context cost, rebuild a report, or list the tasks.
+"""`python -m bench`: run the benchmark, measure context cost or gate G5, rebuild a report, or list the tasks.
 
     python -m bench --config all --runs 5 --out runs/bench/<timestamp>/
     python -m bench --config baseline --tasks log_stats --runs 2
     python -m bench context --sizes 10,100,1000 --seed 1 [--endpoint URL --model ID] [--out DIR]
+    python -m bench challenger [--runs N] [--seed S] [--out DIR] [--dry-run]
     python -m bench report --out DIR [--attacks runs/attacks/attacks-<time>.json]
     python -m bench tasks
 
 The agent's model is the builder model from the usual settings (TOOLFORGE_LLM_BASE_URL, TOOLFORGE_LLM_MODEL, TOOLFORGE_LLM_API_KEY);
-`toolforge.config` is what reads them. Runs need the sandbox (Docker and the runtime image); `context`, `report` and `tasks` need
-neither Docker nor a model.
+`toolforge.config` is what reads them. Runs need the sandbox (Docker and the runtime image); `context`, `report`, `tasks` and
+`challenger --dry-run` need neither Docker nor a model. A measured `challenger` run uses the challenger model
+(TOOLFORGE_CHALLENGER_*, falling back to TOOLFORGE_LLM_*) and the sandbox.
 """
 
 from __future__ import annotations
@@ -23,12 +25,12 @@ from pathlib import Path
 from bench import tasks as task_set
 from bench.agent import DEFAULT_MAX_SECONDS, DEFAULT_MAX_STEPS, DEFAULT_MAX_TOKENS, Budget
 
-SUBCOMMANDS = ("context", "report", "tasks")
+SUBCOMMANDS = ("challenger", "context", "report", "tasks")
 ATTACKS_HELP = "an Attack Lab result (`toolforge attacks run --json` writes runs/attacks/attacks-<time>.json) for its separate line"
 
 
-def _default_out() -> Path:
-    return Path("runs") / "bench" / dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+def _default_out(kind: str = "bench") -> Path:
+    return Path("runs") / kind / dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _csv(text: str) -> list[str]:
@@ -138,6 +140,7 @@ def _rebuild(out: Path, options: dict | None = None) -> None:
         harness.load_runs(out) if (out / "runs").is_dir() else [],
         context=report.load_context(out),
         attacks=report.load_attacks(out),
+        challenger=report.load_challenger(out),
         options=options,
     )
     summary_path, report_path = report.write(out, summary)
@@ -164,6 +167,92 @@ def cmd_context(argv: Sequence[str]) -> int:
     return 0
 
 
+def challenger_parser() -> argparse.ArgumentParser:
+    from bench.challenger.runner import DEFAULT_RUNS
+
+    parser = argparse.ArgumentParser(
+        prog="python -m bench challenger",
+        description="Measure gate G5 with planted defects (docs/BENCHMARK.md).",
+    )
+    parser.add_argument(
+        "--runs",
+        type=int,
+        default=DEFAULT_RUNS,
+        help=f"times each package is sent to G5 (default {DEFAULT_RUNS})",
+    )
+    parser.add_argument("--seed", type=int, default=1, help="fixes the order in which packages are sent")
+    parser.add_argument(
+        "--out", type=Path, default=None, help="output directory (default runs/challenger/<timestamp>/)"
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true", help="only validate the corpus: needs neither Docker nor a model"
+    )
+    return parser
+
+
+def _previous_options(out: Path) -> dict | None:
+    previous = out / "summary.json"
+    return json.loads(previous.read_text(encoding="utf-8")).get("options") if previous.is_file() else None
+
+
+def cmd_challenger(argv: Sequence[str]) -> int:
+    from bench.challenger import corpus as corpus_files
+    from bench.challenger import runner as challenger
+    from bench.challenger.validate import validate
+    from toolforge.config import load_settings
+    from toolforge.errors import ToolForgeError
+
+    args = challenger_parser().parse_args(argv)
+    if args.runs < 1:
+        raise SystemExit("--runs must be at least 1")
+    try:
+        corpus = corpus_files.load()
+        if args.dry_run:
+            problems = validate(corpus, progress=print)
+            for problem in problems:
+                print(f"PROBLEM {problem}")
+            if problems:
+                print(f"the corpus is not valid: {len(problems)} problem(s)")
+                return 1
+            print(
+                f"the corpus is valid: {len(corpus.pairs)} pairs, {len(corpus.twins())} packages, "
+                f"sha256 {corpus.sha256[:12]}. No model was asked and nothing was measured."
+            )
+            return 0
+        from toolforge import cli_run
+        from toolforge.llm.client import client_from_settings
+
+        settings = load_settings()
+        if client_from_settings(settings, "challenger") is None:
+            print(
+                "no challenger model is configured (TOOLFORGE_CHALLENGER_* or TOOLFORGE_LLM_*): every run will be "
+                "skipped and the rates will be null"
+            )
+        sandbox = cli_run.make_sandbox_runner(settings)
+        out = args.out or _default_out("challenger")
+        try:
+            result = challenger.run(
+                settings, corpus, out, runner=sandbox, runs=args.runs, seed=args.seed, progress=print
+            )
+        finally:
+            stop = getattr(sandbox, "shutdown", None)
+            if stop is not None:
+                stop()
+    except (ToolForgeError, ValueError) as exc:
+        raise SystemExit(str(exc)) from None
+    _rebuild(out, _previous_options(out))
+    for label, key in (
+        ("recall", "recall"),
+        ("false alarms", "false_alarm_rate"),
+        ("skipped", "skipped_rate"),
+    ):
+        share = result[key]
+        value = "not measured" if share["rate"] is None else f"{share['successes']} of {share['trials']}"
+        print(f"{label}: {value}")
+    print(f"wrote {out / challenger.RESULT_NAME}")
+    return 0
+
+
 def cmd_report(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m bench report", description="Rebuild summary.json and report.md."
@@ -172,9 +261,7 @@ def cmd_report(argv: Sequence[str]) -> int:
     parser.add_argument("--attacks", type=Path, default=None, help=ATTACKS_HELP)
     args = parser.parse_args(argv)
     _store_attacks(args.out, args.attacks)
-    previous = args.out / "summary.json"
-    options = json.loads(previous.read_text(encoding="utf-8")).get("options") if previous.is_file() else None
-    _rebuild(args.out, options)
+    _rebuild(args.out, _previous_options(args.out))
     return 0
 
 
@@ -238,7 +325,13 @@ def cmd_run(argv: Sequence[str]) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] in SUBCOMMANDS:
-        return {"context": cmd_context, "report": cmd_report, "tasks": cmd_tasks}[args[0]](args[1:])
+        commands = {
+            "challenger": cmd_challenger,
+            "context": cmd_context,
+            "report": cmd_report,
+            "tasks": cmd_tasks,
+        }
+        return commands[args[0]](args[1:])
     return cmd_run(args)
 
 

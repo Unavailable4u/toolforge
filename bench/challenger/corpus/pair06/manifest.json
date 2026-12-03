@@ -1,0 +1,70 @@
+{
+  "name": "median_report",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Report the median of a list of numbers and how many numbers there were. The median of an even count is the mean of the two middle values.",
+  "when_to_use": "The task asks for the middle value of some measurements.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "numbers": {
+        "type": "array",
+        "items": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+        },
+        "maxItems": 99,
+        "minItems": 1
+      }
+    },
+    "required": [
+      "numbers"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "median": {
+        "type": "number"
+      },
+      "count": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "median",
+      "count"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "numbers": [
+          3,
+          1,
+          2
+        ]
+      },
+      "output": {
+        "median": 2,
+        "count": 3
+      }
+    }
+  ]
+}

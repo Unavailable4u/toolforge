@@ -21,6 +21,8 @@ IGNORES = {
     "tests/**": {"S101", "S105", "S106", "S108"},
     "examples/toolpacks/*/tests/*.py": {"S101"},
     "demo/fixtures/*/tests/*.py": {"S101"},
+    "bench/challenger/corpus/*/tests.py": {"S101"},
+    "bench/challenger/corpus/*/[ab].py": {"S311"},
 }
 NOQA = re.compile(r"#\s*noqa\b(?P<codes>\s*:\s*[A-Z]+\d+(?:\s*,\s*[A-Z]+\d+)*)?(?P<rest>.*)", re.IGNORECASE)
 GUARDED = re.compile(r"\b(?:S|BLE)\d+\b")

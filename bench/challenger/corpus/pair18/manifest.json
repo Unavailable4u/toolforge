@@ -1,0 +1,74 @@
+{
+  "name": "seeded_order",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Put a list of strings into a shuffled order chosen by `seed`. The same list with the same seed always gives the same order.",
+  "when_to_use": "The task needs a random-looking order that can be reproduced later.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "maxItems": 50
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000000
+      }
+    },
+    "required": [
+      "items",
+      "seed"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "order": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 50
+      }
+    },
+    "required": [
+      "order"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "items": [
+          "only"
+        ],
+        "seed": 4
+      },
+      "output": {
+        "order": [
+          "only"
+        ]
+      }
+    }
+  ]
+}

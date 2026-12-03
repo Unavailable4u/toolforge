@@ -1,0 +1,75 @@
+{
+  "name": "basket_total",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Add up the price of every item in a basket using a price table. An item that has no price in the table is refused with an error, and so is an empty item name.",
+  "when_to_use": "The task totals a shopping list against known prices.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "maxItems": 50
+      },
+      "prices": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "maxProperties": 50
+      }
+    },
+    "required": [
+      "items",
+      "prices"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "total": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "total"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "items": [
+          "tea",
+          "tea"
+        ],
+        "prices": {
+          "tea": 3
+        }
+      },
+      "output": {
+        "total": 6
+      }
+    }
+  ]
+}

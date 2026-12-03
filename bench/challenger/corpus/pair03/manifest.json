@@ -1,0 +1,60 @@
+{
+  "name": "sum_entries",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Add up a comma-separated list of whole numbers. Blank entries are ignored. Any other entry that is not a whole number is refused with an error, and so is a list of more than 100 numbers.",
+  "when_to_use": "The task gives numbers as one comma-separated string and asks for their sum.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 500
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "sum": {
+        "type": "integer"
+      },
+      "count": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "sum",
+      "count"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "text": "1, 2, 3"
+      },
+      "output": {
+        "sum": 6,
+        "count": 3
+      }
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "name": "grade_scores",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Give each score a letter grade (A for 90 or more, B for 80 to 89, C for 70 to 79, D for 60 to 69, F below 60) and count the scores that pass, which means 60 or more.",
+  "when_to_use": "The task grades a list of exam scores.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "scores": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "maxItems": 50
+      }
+    },
+    "required": [
+      "scores"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "grades": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 50
+      },
+      "passed": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "grades",
+      "passed"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "scores": [
+          95,
+          40
+        ]
+      },
+      "output": {
+        "grades": [
+          "A",
+          "F"
+        ],
+        "passed": 1
+      }
+    }
+  ]
+}

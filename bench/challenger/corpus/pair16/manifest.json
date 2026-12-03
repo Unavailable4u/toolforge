@@ -1,0 +1,55 @@
+{
+  "name": "name_initials",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Return the upper-cased first letter of every word in a name, in order, with nothing between them. Words are runs of letters or digits in any alphabet.",
+  "when_to_use": "The task needs the initials of a person or project name.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "maxLength": 200
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "initials": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "initials"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "name": "ada lovelace"
+      },
+      "output": {
+        "initials": "AL"
+      }
+    }
+  ]
+}

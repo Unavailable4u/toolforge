@@ -1,0 +1,70 @@
+{
+  "name": "total_seconds",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Add up a duration given as days, hours, minutes and seconds and report it in seconds. A part that is left out is zero.",
+  "when_to_use": "The task needs a duration as one number of seconds.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "days": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "hours": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "minutes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "total_seconds": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "total_seconds"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "hours": 1,
+        "minutes": 30
+      },
+      "output": {
+        "total_seconds": 5400
+      }
+    }
+  ]
+}

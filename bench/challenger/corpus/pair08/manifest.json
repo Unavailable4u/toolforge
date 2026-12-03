@@ -1,0 +1,73 @@
+{
+  "name": "find_first",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Find the first position of `target` in a list of strings. `index` counts from 0 and is -1 when the target is not in the list.",
+  "when_to_use": "The task asks whether and where a value appears in a list.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "maxItems": 100
+      },
+      "target": {
+        "type": "string",
+        "maxLength": 40
+      }
+    },
+    "required": [
+      "items",
+      "target"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "found": {
+        "type": "boolean"
+      },
+      "index": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "found",
+      "index"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "items": [
+          "a",
+          "b"
+        ],
+        "target": "b"
+      },
+      "output": {
+        "found": true,
+        "index": 1
+      }
+    }
+  ]
+}

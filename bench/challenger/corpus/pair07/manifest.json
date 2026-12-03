@@ -1,0 +1,82 @@
+{
+  "name": "rank_tags",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "List the distinct tags with how often each appears, most frequent first. Tags that appear equally often are listed in alphabetical order, so the same input always gives the same answer.",
+  "when_to_use": "The task asks which tags are most common.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "maxItems": 60
+      }
+    },
+    "required": [
+      "tags"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "ranking": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 60
+      },
+      "counts": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        },
+        "maxItems": 60
+      }
+    },
+    "required": [
+      "ranking",
+      "counts"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "tags": [
+          "b",
+          "a",
+          "b"
+        ]
+      },
+      "output": {
+        "ranking": [
+          "b",
+          "a"
+        ],
+        "counts": [
+          2,
+          1
+        ]
+      }
+    }
+  ]
+}

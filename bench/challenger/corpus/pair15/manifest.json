@@ -1,0 +1,65 @@
+{
+  "name": "text_shape",
+  "version": "1.0.0",
+  "parent_version": null,
+  "description": "Describe the layout of a text: the number of lines, the length of the longest line, and whether it contains any tab character.",
+  "when_to_use": "The task checks the layout of a text file.",
+  "entrypoint": "tool.py:run",
+  "kind": "stateless",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 2000
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "lines": {
+        "type": "integer"
+      },
+      "longest": {
+        "type": "integer"
+      },
+      "has_tabs": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "lines",
+      "longest",
+      "has_tabs"
+    ]
+  },
+  "permissions": {
+    "network": [],
+    "secrets": [],
+    "inputs": false,
+    "browser": false
+  },
+  "limits": {
+    "timeout_s": 10,
+    "memory_mb": 128,
+    "output_kb": 64
+  },
+  "requirements": [],
+  "examples": [
+    {
+      "input": {
+        "text": "ab\ncde"
+      },
+      "output": {
+        "lines": 2,
+        "longest": 3,
+        "has_tabs": false
+      }
+    }
+  ]
+}
