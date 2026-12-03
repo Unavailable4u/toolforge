@@ -97,7 +97,7 @@ The code keeps this list once, as `GATE_INFO` (P06). Docs and the site read it.
 `forge.verified`, `forge.rejected`, `forge.approval.requested`, `forge.approval.granted`, `forge.approval.denied`, `forge.promoted`,
 `forge.deprecated`, `forge.quarantined`, `forge.released`, `forge.call.started`, `forge.call.finished`,
 `forge.build.finished`, `forge.session.opened`, `forge.session.step`, `forge.session.rewound`, `forge.session.closed`,
-`forge.repaired`, `forge.rolled_back`, `forge.verification.aborted`, `forge.chain.started`, `forge.chain.finished` (optional, S02). MiniLocker-native events from `Watch` and the sandbox are kept as is.
+`forge.repaired`, `forge.rolled_back`, `forge.verification.aborted`, `forge.chain.started`, `forge.chain.finished` (optional, S02), `egress.reconfigured` (P25). MiniLocker-native events from `Watch` and the sandbox are kept as is.
 
 ### Repair and rollback events (P12)
 
@@ -154,6 +154,13 @@ ways, each written to the version's `operator.jsonl`: `forge.approval.granted` (
 broker service; the payload says which). `toolforge approvals` is the only way to grant or deny; no MCP tool can.
 `forge.call.started` carries `network` (`none` or the declared hosts) and `secrets` (the declared service names), and `forge.call.finished`
 carries `real_secret_audit` (`clean`, `found` or `not_measured`). See `docs/approvals.md`.
+
+### Egress restart events (P25)
+
+`egress.reconfigured` is written by the run that caused the egress proxy to restart, to that run's own ledger (a call's, a verification's, or a
+browser plan's), with actor `egress`, before the sandbox is created. Payload: `hosts_before`, `hosts_after`, `services_before` and
+`services_after`, each a sorted list of names; never a token or any other value. It is not an egress attempt: it is never counted in
+`AuditSummary.egress_attempts` (`sandbox.base.PROXY_EVENT_TYPES`). A run that finds the proxy already running its exact set writes none.
 
 ### Call events (P05)
 

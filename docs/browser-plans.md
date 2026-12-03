@@ -75,8 +75,8 @@ The ledger of a call holds `forge.call.started` (with `kind`, the number of step
 
 ## Limits you should know
 
-* **Host control is coarse.** The egress proxy has one allowlist for all sandboxes of a process and passes **subdomains** of an allowed
-  host. A page can make the browser load resources from such a host, including one approved for another tool. The plan itself stops
+* **Host control is coarse.** The egress proxy runs exactly the hosts of the runs using it (a run with another set of hosts waits for it) and passes
+  **subdomains** of an allowed host. A page can make the browser load resources from such a subdomain. The plan itself stops
   when the page it is on leaves its own hosts, but only after the browser has already fetched that page.
 * **Third-party resources are blocked** by the proxy unless their host is allowed. A page that needs them may not render. A Blast
   Radius report that samples such a call lists them as hosts the manifest does not declare and says `violation_seen`, even though

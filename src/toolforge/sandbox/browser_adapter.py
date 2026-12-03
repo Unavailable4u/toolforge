@@ -12,8 +12,8 @@ yet), and it does not judge: the gate applies the same invariants as for a code 
 
 If MiniLocker, Docker or the browser image is missing, both methods say so and never pretend a plan ran.
 
-Known limits. The egress proxy has one allowlist for every sandbox and passes subdomains of an allowed host, so the *browser* can load a
-page resource from a host approved for another tool; `run_steps` stops a plan whose page is on a host the plan was not approved for, after
+Known limits. The egress proxy passes subdomains of an allowed host, so the *browser* can load a page resource from a subdomain of an
+approved host; `run_steps` stops a plan whose page is on a host the plan was not approved for, after
 the browser has already fetched it. The browser image is MiniLocker's and is built by hand (`docs/browser-plans.md`).
 
 Proven with a scripted browser in `tests/test_browser_adapter.py`; the real containers need Docker and the `minilocker-browser:latest`
@@ -194,7 +194,12 @@ class BrowserAdapter:
         since = time.time()
         try:
             try:
-                manager = self._pool.acquire(hosts) if self._pool is not None and hosts else None
+                if self._pool is not None and hosts:
+                    lease = self._pool.lease(hosts)
+                    manager = lease.manager
+                    if lease.reconfigured is not None and ledger is not None:
+                        # Same event, same ledger as a code sandbox that restarts the proxy (P25).
+                        ledger.append("egress", "egress.reconfigured", lease.reconfigured.payload())
                 box = self._start(manager)
             except SandboxUnavailable as exc:
                 return PlanOutcome(False, error_type="BrowserUnavailable", message=exc.message)

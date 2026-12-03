@@ -8,11 +8,14 @@ not covered here: it is covered by `tests/test_egress_broker.py` (the configurat
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from toolforge.config import Settings
 from toolforge.sandbox.base import SandboxSpec
 from toolforge.sandbox.minilocker_runner import MiniLockerRunner
 
@@ -70,3 +73,61 @@ def test_a_sandbox_with_no_network_has_no_route_even_after_one_with_a_network_ra
         assert fetch(second, "https://pypi.org/simple/").startswith("error")
     finally:
         second.close()
+
+
+def test_a_host_approved_for_an_earlier_run_is_not_reachable_by_the_next(
+    runner: MiniLockerRunner, tmp_path: Path
+) -> None:
+    """P25: the proxy restarts with exactly the next run's hosts; the proxy's own log is the evidence."""
+    first = runner.open(
+        SandboxSpec(image=IMAGE, network=("pypi.org",), ledger_path=str(tmp_path / "a.jsonl"))
+    )
+    try:
+        assert fetch(first, "https://pypi.org/simple/").startswith("status 200")
+    finally:
+        first.close()
+    second = runner.open(
+        SandboxSpec(image=IMAGE, network=("example.com",), ledger_path=str(tmp_path / "b.jsonl"))
+    )
+    try:
+        assert fetch(second, "https://pypi.org/simple/").startswith("error")
+    finally:
+        second.close()
+    events = second.events()
+    blocked = {
+        (e["payload"].get("host"), e["payload"].get("reason"))
+        for e in events
+        if e["type"] == "egress.blocked"
+    }
+    assert ("pypi.org", "not_allowlisted") in blocked
+    restarts = [e["payload"] for e in events if e["type"] == "egress.reconfigured"]
+    assert restarts and restarts[-1]["hosts_before"] == ["pypi.org"]
+    assert restarts[-1]["hosts_after"] == ["example.com"]
+
+
+def test_a_run_with_another_set_waits_for_the_proxy_and_is_then_served(tmp_path: Path) -> None:
+    runner = MiniLockerRunner(settings=Settings(egress_wait_s=120))
+    outcome: dict[str, Any] = {}
+
+    def later() -> None:
+        try:
+            outcome["handle"] = runner.open(
+                SandboxSpec(image=IMAGE, network=("example.com",), ledger_path=str(tmp_path / "b.jsonl"))
+            )
+        except BaseException as exc:  # noqa: BLE001 (the test records whatever was raised and asserts on it)
+            outcome["error"] = exc
+
+    held = runner.open(SandboxSpec(image=IMAGE, network=("pypi.org",), ledger_path=str(tmp_path / "a.jsonl")))
+    waiter = threading.Thread(target=later)
+    try:
+        waiter.start()
+    finally:
+        held.close()  # frees the proxy; the other run, which asked for a different set, goes next
+    try:
+        waiter.join(180)
+        assert not waiter.is_alive() and "error" not in outcome, outcome.get("error")
+        assert runner.pool.allowed == {"example.com"}
+    finally:
+        if "handle" in outcome:
+            outcome["handle"].close()
+        runner.shutdown()

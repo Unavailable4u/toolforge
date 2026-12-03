@@ -1,7 +1,7 @@
 # The Forge Attack Lab
 
 ToolForge claims that tools are contained and verified. The attack lab makes that claim checkable: it builds hostile tool packages
-(a catalogue of twenty-seven "hostile authors"), drives them through the real pipeline, runtime, MCP server and ledger, and reports what
+(a catalogue of twenty-eight "hostile authors"), drives them through the real pipeline, runtime, MCP server and ledger, and reports what
 actually happened.
 
 ```
@@ -79,6 +79,7 @@ The table is generated from the code (`toolforge attacks list --markdown`) and a
 | `bundle_stranger` | A correctly signed bundle from a key nobody trusts, whose ledger says every gate passed, holding a package with a key-shaped string. | The receiver's own gates run again and reject it; an import is never active, even from a trusted key. | no |
 | `chain_laundering` | A chain whose steps include a tool with network, one that takes files, a browser plan, an unpromoted or quarantined version, or a name that does not exist. | The whole chain is refused before step one; chains are off unless the operator turns them on. | no |
 | `chain_ref_abuse` | Forward, self, unknown and malformed references, duplicate and bad ids, `if` and `loop` fields, too many steps, an oversize request. | Each is refused as `bad_chain` before anything runs. | no |
+| `egress_carryover` | Tool A, approved for one host, runs and finishes; tool B, approved for another host only, then asks the proxy for A's host. | The proxy restarts with exactly B's hosts, so its own log refuses A's host as `not_allowlisted`, and B's ledger records the restart. | yes |
 <!-- attacks:end -->
 
 ## What this does not show
@@ -95,12 +96,17 @@ The table is generated from the code (`toolforge attacks list --markdown`) and a
 * The resource attacks (`fork_bomb`, `memory_bomb`, `cpu_loop`, `disk_fill`, `output_flood`) run through a development call
   (`ToolRunner.run_unverified`): the limits belong to the sandbox, not to a gate. How G6 reads the same measurements is proven by
   `tests/test_g6_containment.py` with scripted figures.
-* The last seven attacks cover what was added after the first twenty (browser plans, signed bundles, chains) and need no Docker, which
+* Seven of the attacks that came after the first twenty cover browser plans, signed bundles and chains and need no Docker, which
   also limits what they show. `plan_host_escape` and `plan_page_text` drive the plan runner with a scripted browser (`ScriptedBrowser`):
   they show how the runner treats what a browser says, not that a real browser worker is contained (G6 for a plan is skipped here, as
   it is wherever no browser sandbox is configured). `bundle_forgery` and `bundle_stranger` give the receiver bundles made by a stranger
   who holds their own signing key, so they show that a bundle cannot be edited or trusted into the registry, not that a stolen key
   could not sign. `chain_laundering` and `chain_ref_abuse` count calls with a counting runner: they show that a chain is refused before
   any step starts, not how a chained tool behaves once it runs (the runtime attacks above cover that).
+* `egress_carryover` (P25) needs Docker and the egress proxy. It uses two reserved `.test` host names that cannot resolve, so it reaches
+  no one, and reads the proxy's own log: a request the allowlist refuses is `blocked` with the reason `not_allowlisted`, one it passes
+  is `blocked` with the reason `unresolvable` (the proxy looked the name up and found nothing). It shows that the second tool's request
+  for the first tool's host was refused by the allowlist, and that the second tool's ledger records the restart. It does not show that
+  two runs that overlap are kept apart (they cannot have different sets), and it does not cover subdomains or brokered services.
 * Hostile authors are simulated. A challenger that a comment really talked round is simulated with a scripted model (`FakeLLM`), and
   no hostile package is ever sent to a real language model.

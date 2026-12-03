@@ -481,9 +481,12 @@ def test_the_verification_run_still_has_no_egress_to_judge(settings: Settings) -
     assert doc["dimensions"]["network"]["status"] == "no_route"
 
 
-def test_the_footer_states_the_one_proxy_limit(settings: Settings) -> None:
+def test_the_footer_states_what_is_still_shared_after_p25(settings: Settings) -> None:
     doc = sampled(settings, call_events(network=["pypi.org"], egress=[("allowed", {"host": "pypi.org"})]))
-    assert "one allowlist" in doc["footer"] and "subdomains" in doc["footer"]
+    footer = doc["footer"]
+    assert "one allowlist at a time" in footer and "overlap in time" in footer and "subdomains" in footer
+    assert "nothing carries over" in footer
+    assert "one allowlist for all tools" not in footer  # no longer true: sequential runs do not share one
 
 
 def test_the_real_secret_audit_of_calls_is_counted(settings: Settings) -> None:

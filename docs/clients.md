@@ -204,6 +204,7 @@ change the next time they list tools.
 | `TOOLFORGE_BUILDER_MAX_ROUNDS`, `TOOLFORGE_BUILDER_TOKEN_BUDGET` | how many times, and with how many model tokens in all, one build (or one repair) may ask for a package (4 and 60000) |
 | `TOOLFORGE_REPAIR_MAX_PER_HOUR` | how many `forge_repair` attempts may start on one tool in an hour (3) |
 | `TOOLFORGE_EGRESS_PROXY_IMAGE` | run the egress proxy from this image instead of bind-mounting MiniLocker's file; only for a ToolForge that itself runs in a container (the compose file sets it); empty by default |
+| `TOOLFORGE_EGRESS_WAIT_S` | how long (seconds, 0 to 300, default 20) a call that needs a different set of hosts or brokered services than the egress proxy is running waits for it; identical sets never wait |
 | `TOOLFORGE_STORE_FAILED_INPUTS` | keep the raw arguments of failed calls as regression cases (false); see `docs/repair.md` before turning it on |
 
 Docker must be running for `forge_run`, `forge_submit`, `forge_build` and `forge_repair`. Without it the server still starts and answers `forge_find`, `forge_describe`,

@@ -8,17 +8,18 @@ Security properties, and the tests that prove them:
 * every sandbox is non-root, read-only, capability-less and without a route out unless the spec names hosts, because it is
   MiniLocker's `Sandbox` (`tests/docker/test_minilocker_runner.py` reads Docker's own account back through `hardening`);
 * `close` always destroys the container, also when the audit or the ledger fails (`tests/test_minilocker_runner.py`);
-* the egress proxy is one process-wide singleton, shared only when its allowlist already covers the request and never restarted
-  under a running sandbox (`tests/test_egress_pool.py`);
+* the egress proxy is one process-wide singleton that always runs exactly the hosts and brokered services of the runs using it: an
+  identical request shares it, a different one waits its turn (first in, first out) and then restarts it with exactly that set, and it
+  is never restarted under a running sandbox (`tests/test_egress_pool.py`, and `egress_carryover` in the Attack Lab);
 * decoy values and environment contents are never logged, only the ids and labels `Watch` produces.
 
-Known limits, written down on purpose. The proxy has one global allowlist, so a tool can reach any host approved for any tool
-that ran since the proxy started (the allowlist only grows until `shutdown`). The same is true of brokered services: the proxy
-cannot tell sandboxes apart, so a sandbox attached to it can ask for any service the proxy was started with, and MiniLocker hands
-every sandbox the placeholder variables of all of them. MiniLocker's proxy also lets a host's subdomains through (an allowed
-`example.org` allows `www.example.org`). Two ToolForge processes on one Docker daemon share the fixed proxy container name and
-would remove each other's proxy. Egress events are read when `run` returns, not while it runs. `docs/approvals.md` and
-`docs/upstream/minilocker-per-sandbox-allowlist.md` describe the consequences and the fix.
+Known limits, written down on purpose. The proxy has one allowlist, so while two runs with the *same* set overlap they share it, and a
+run that overlaps another cannot have a different one (it waits). Within one run the allowlist is the run's own: nothing carries over
+from an earlier run (P25). The same is true of brokered services: the proxy cannot tell sandboxes apart, so a sandbox attached to it can
+ask for any service the proxy was started with, and MiniLocker hands every sandbox the placeholder variables of all of them. MiniLocker's
+proxy also lets a host's subdomains through (an allowed `example.org` allows `www.example.org`). Two ToolForge processes on one Docker
+daemon share the fixed proxy container name and would remove each other's proxy. Egress events are read when `run` returns, not while it
+runs. `docs/approvals.md` and `docs/upstream/minilocker-per-sandbox-allowlist.md` describe the consequences and the fix.
 """
 
 from __future__ import annotations
@@ -27,13 +28,15 @@ import copy
 import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 from toolforge import textsafety
-from toolforge.config import RUNTIME_IMAGE, Settings
+from toolforge.config import EGRESS_WAIT_DEFAULT_S, RUNTIME_IMAGE, Settings
 from toolforge.errors import SandboxError, SandboxUnavailable, brief
 from toolforge.ledger import ToolforgeLedger
 from toolforge.sandbox import _ml_path
@@ -108,16 +111,55 @@ def _start_proxy(
         ) from exc
 
 
+@dataclass(frozen=True)
+class Reconfiguration:
+    """What one proxy restart changed: host names and brokered service names before and after. Never a token or any other value."""
+
+    hosts_before: tuple[str, ...]
+    hosts_after: tuple[str, ...]
+    services_before: tuple[str, ...]
+    services_after: tuple[str, ...]
+
+    def payload(self) -> dict[str, list[str]]:
+        """The payload of the `egress.reconfigured` ledger event."""
+        return {
+            "hosts_before": list(self.hosts_before),
+            "hosts_after": list(self.hosts_after),
+            "services_before": list(self.services_before),
+            "services_after": list(self.services_after),
+        }
+
+
+@dataclass(frozen=True)
+class EgressLease:
+    """One successful `EgressPool.lease`: the manager, and what this lease changed when it had to restart the proxy (else None).
+
+    Every lease must be paired with one `EgressPool.release`.
+    """
+
+    manager: Any
+    reconfigured: Reconfiguration | None = None
+
+
 class EgressPool:
     """Owns the one `EgressManager` this process may have (MiniLocker's proxy and its networks have fixed names).
 
-    `acquire(hosts, services)` returns the running manager when `hosts` and `services` are already covered, restarts the proxy
-    with the union of the old allowlist and `hosts` (and the old and new brokered services) only when no sandbox is using it, and
-    otherwise raises `SandboxUnavailable("egress is busy")`. Every successful `acquire` must be paired with one `release`.
+    The proxy always runs **exactly** the hosts and brokered services of the runs that use it, so an allowlist never carries over from
+    an earlier run (P25; `tests/test_egress_pool.py`). `lease(hosts, services)`:
+
+    * joins the running proxy, without waiting, when its set is identical to the request and a run is using it;
+    * when no run is using it, starts it (or reuses it, when the set is identical) with exactly the request, nothing carried over;
+    * otherwise waits, first in first out, until the runs using the proxy have finished, for at most `wait_s` seconds, and then raises
+      `SandboxUnavailable("egress is busy ...")`. The message says how long it waited and never what the other run is using.
+      `wait_s` of 0 raises at once.
+
+    Waiting is on a condition, so it never holds the pool's lock. A caller that joins because its set is identical can keep the proxy in
+    use past a waiter's turn, but never past that waiter's own timeout. Every successful `lease` or `acquire` must be paired with one
+    `release`. A start that fails leaves the pool empty and idle, so the next caller starts afresh.
 
     The factory is called as `factory(hosts)`, or `factory(hosts, broker=...)` once a brokered service is involved; `broker_loader`
-    turns service names into the entries the proxy needs (it raises `SandboxUnavailable` for a name that is not configured, and
-    only the services asked for ever reach the proxy, never every service the operator configured).
+    turns service names into the entries the proxy needs (it raises `SandboxUnavailable` for a name that is not configured, and only the
+    services asked for ever reach the proxy, never every service the operator configured). `clock` is injected so tests need no sleeps.
     """
 
     def __init__(
@@ -125,14 +167,20 @@ class EgressPool:
         factory: Callable[..., Any] | None = None,
         *,
         broker_loader: Callable[[Iterable[str]], dict[str, dict[str, Any]]] | None = None,
+        wait_s: float = 0.0,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._factory = factory or _start_proxy
         self._broker_loader = broker_loader or _load_broker
+        self._wait_s = max(0.0, float(wait_s))
+        self._clock = clock
         self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
         self._manager: Any = None
         self._allowed: set[str] = set()
         self._services: set[str] = set()
         self._users = 0
+        self._queue: deque[object] = deque()  # one ticket per caller that is waiting, oldest first
 
     @property
     def allowed(self) -> frozenset[str]:
@@ -149,45 +197,113 @@ class EgressPool:
         with self._lock:
             return self._users
 
-    def acquire(self, hosts: Iterable[str], services: Iterable[str] = ()) -> Any:
-        wanted = {str(h).strip().lower() for h in hosts}
-        wanted_services = {str(n).strip().lower() for n in services}
+    @property
+    def wait_s(self) -> float:
+        """How long a request for a different set waits before it is refused (0: it is refused at once)."""
+        return self._wait_s
+
+    @property
+    def waiting(self) -> int:
+        """How many callers are waiting for the proxy right now."""
         with self._lock:
-            if self._manager is not None and wanted <= self._allowed and wanted_services <= self._services:
-                self._users += 1
-                return self._manager
-            if self._users > 0:
-                raise SandboxUnavailable(
-                    "egress is busy",
-                    hint="another sandbox is using the egress proxy with a different host or service list; retry when it closes",
-                )
-            union = sorted(self._allowed | wanted)
-            union_services = sorted(self._services | wanted_services)
+            return len(self._queue)
+
+    def acquire(self, hosts: Iterable[str], services: Iterable[str] = ()) -> Any:
+        """`lease(...).manager`, for callers that do not record a reconfiguration."""
+        return self.lease(hosts, services).manager
+
+    def lease(self, hosts: Iterable[str], services: Iterable[str] = ()) -> EgressLease:
+        wanted = (
+            frozenset(str(h).strip().lower() for h in hosts),
+            frozenset(str(n).strip().lower() for n in services),
+        )
+        started = self._clock()
+        deadline = started + self._wait_s
+        ticket: object | None = None
+        with self._cond:
             try:
-                if union_services:
-                    manager = self._factory(union, broker=self._broker_loader(union_services))
-                else:
-                    manager = self._factory(union)
-            except BaseException:
-                # Starting a proxy removes the previous one first, so whatever ran before is gone: start from nothing.
-                self._manager, self._allowed, self._services = None, set(), set()
-                raise
-            self._manager, self._allowed, self._services, self._users = (
-                manager,
-                set(union),
-                set(union_services),
-                1,
-            )
-            return manager
+                while True:
+                    granted = self._serve(wanted, ticket)
+                    if granted is not None:
+                        return granted
+                    if ticket is None:
+                        if self._wait_s <= 0:
+                            raise self._busy(None)
+                        ticket = object()
+                        self._queue.append(ticket)
+                    remaining = deadline - self._clock()
+                    if remaining <= 0:
+                        raise self._busy(self._clock() - started)
+                    self._wait(remaining)
+            finally:
+                if ticket is not None:
+                    self._queue.remove(ticket)
+                    self._cond.notify_all()  # the next in line may be served now, or may be the head now
+
+    def _wait(self, timeout: float) -> None:
+        """Wait for a release or a change of the queue. The lock is released while waiting. Tests replace this to move a fake clock."""
+        self._cond.wait(timeout)
+
+    def _serve(
+        self, wanted: tuple[frozenset[str], frozenset[str]], ticket: object | None
+    ) -> EgressLease | None:
+        """The lease for `wanted` if it can be had now, else None. The lock is held. `ticket` is the caller's place in the queue."""
+        if self._users > 0 and self._manager is not None and (self._allowed, self._services) == wanted:
+            # The identical set joins the runs already using the proxy, whatever the queue holds.
+            self._users += 1
+            return EgressLease(self._manager)
+        first = not self._queue if ticket is None else self._queue[0] is ticket
+        if self._users == 0 and first:
+            return self._start(wanted)
+        return None
+
+    def _start(self, wanted: tuple[frozenset[str], frozenset[str]]) -> EgressLease:
+        """Run the proxy with exactly `wanted` (or reuse it when it already does). Idle, and the caller's turn: the lock is held."""
+        hosts, services = wanted
+        if self._manager is not None and (self._allowed, self._services) == wanted:
+            self._users = 1
+            return EgressLease(self._manager)
+        names, service_names = sorted(hosts), sorted(services)
+        # Loaded before anything changes: a service nobody configured leaves the running proxy, and what the pool knows of it, alone.
+        broker = self._broker_loader(service_names) if service_names else None
+        change = Reconfiguration(
+            hosts_before=tuple(sorted(self._allowed)),
+            hosts_after=tuple(names),
+            services_before=tuple(sorted(self._services)),
+            services_after=tuple(service_names),
+        )
+        try:
+            manager = self._factory(names, broker=broker) if broker is not None else self._factory(names)
+        except BaseException:
+            # Starting a proxy removes the previous one first, so whatever ran before is gone: start from nothing.
+            self._manager, self._allowed, self._services = None, set(), set()
+            raise
+        self._manager, self._allowed, self._services, self._users = manager, set(hosts), set(services), 1
+        return EgressLease(manager, change)
+
+    @staticmethod
+    def _busy_hint() -> str:
+        return "another sandbox is using the egress proxy with a different host or service list; retry when it closes"
+
+    def _busy(self, waited: float | None) -> SandboxUnavailable:
+        """The refusal. It says how long the caller waited and nothing about the run that held the proxy."""
+        if waited is None:
+            return SandboxUnavailable("egress is busy", hint=self._busy_hint())
+        return SandboxUnavailable(
+            f"egress is busy: waited {max(waited, 0.0):.1f} s for the egress proxy",
+            hint=self._busy_hint() + "; TOOLFORGE_EGRESS_WAIT_S sets how long a call waits",
+        )
 
     def release(self) -> None:
-        with self._lock:
+        with self._cond:
             if self._users > 0:
                 self._users -= 1
+                if self._users == 0:
+                    self._cond.notify_all()
 
     def shutdown(self) -> bool:
         """Stop the proxy if no sandbox uses it. True when it is stopped (or never ran), False when it is still in use."""
-        with self._lock:
+        with self._cond:
             if self._users > 0:
                 return False
             manager, self._manager, self._allowed, self._services = self._manager, None, set(), set()
@@ -420,7 +536,8 @@ class MiniLockerRunner:
     ) -> None:
         self._settings = settings
         image = settings.egress_proxy_image if settings is not None else ""
-        self.pool = pool or EgressPool(partial(_start_proxy, image=image) if image else None)
+        wait_s = settings.egress_wait_s if settings is not None else EGRESS_WAIT_DEFAULT_S
+        self.pool = pool or EgressPool(partial(_start_proxy, image=image) if image else None, wait_s=wait_s)
         self._sandbox_factory = sandbox_factory  # tests pass a stand-in; production uses minilocker's Sandbox
 
     def shutdown(self) -> bool:
@@ -443,13 +560,19 @@ class MiniLockerRunner:
         )  # before any container exists, so a ledger problem leaks nothing
 
         manager = None
+        reconfigured: Reconfiguration | None = None
         if spec.network != "none" or spec.broker:
             # The broker is a path on the proxy, so a sandbox that only needs a brokered service is attached to it with no host.
-            manager = self.pool.acquire(() if spec.network == "none" else spec.network, spec.broker)
+            lease = self.pool.lease(() if spec.network == "none" else spec.network, spec.broker)
+            manager, reconfigured = lease.manager, lease.reconfigured
         box = None
         handle: MiniLockerHandle | None = None
         reason = "open_failed"
         try:
+            if reconfigured is not None:
+                # This run's own ledger says that it is why the proxy restarted. It is written before anything else can fail, and it is
+                # not an egress attempt (`sandbox.base.PROXY_EVENT_TYPES`).
+                ledger.append("egress", "egress.reconfigured", reconfigured.payload())
             started_at = time.time()
             box = self._create_box(factory, spec, manager)
             handle = MiniLockerHandle(

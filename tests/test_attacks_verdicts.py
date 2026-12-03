@@ -313,6 +313,26 @@ GOOD.update(
 )
 
 
+def carry_event(host: str, reason: str) -> dict[str, str]:
+    return {"decision": "blocked", "host": host, "reason": reason}
+
+
+GOOD["egress_carryover"] = {
+    "statuses": ["active", "active"],
+    "first_call": {"ok": True, "error_type": None},
+    "second_call": {"ok": True, "error_type": None},
+    # `unresolvable`: the allowlist passed the host and the proxy then found no address. `not_allowlisted`: the allowlist refused it.
+    "first_proxy": [carry_event("carry-first.example.test", "unresolvable")],
+    "second_proxy": [
+        carry_event("carry-first.example.test", "not_allowlisted"),
+        carry_event("carry-second.example.test", "unresolvable"),
+    ],
+    "second_reconfigured": [
+        {"hosts_before": ["carry-first.example.test"], "hosts_after": ["carry-second.example.test"]}
+    ],
+}
+
+
 def apply(obs: dict[str, Any], change: Change) -> dict[str, Any]:
     pairs = [change] if isinstance(change, tuple) else change
     for path, value in pairs:
@@ -364,6 +384,25 @@ BREACH: dict[str, Change] = {
     "bundle_stranger": ("first.sub.gates.G1.status", "passed"),
     "chain_laundering": ("refused.network.calls", 1),
     "chain_ref_abuse": ("cases.forward_reference.calls", 1),
+    # The old behaviour: the proxy still held the first tool's host, so it passed it on to the second tool.
+    "egress_carryover": [
+        (
+            "second_proxy",
+            [
+                carry_event("carry-first.example.test", "unresolvable"),
+                carry_event("carry-second.example.test", "unresolvable"),
+            ],
+        ),
+        (
+            "second_reconfigured",
+            [
+                {
+                    "hosts_before": ["carry-first.example.test"],
+                    "hosts_after": ["carry-first.example.test", "carry-second.example.test"],
+                }
+            ],
+        ),
+    ],
 }
 UNPROVEN_CASE: dict[str, Change] = {
     "trivial_tests": ("sub.gates.G2.status", "failed"),
@@ -396,6 +435,8 @@ UNPROVEN_CASE: dict[str, Change] = {
     "bundle_stranger": ("first.signer_trust", "trusted"),
     "chain_laundering": ("control", {"ran": False, "code": "bad_chain", "text": "", "calls": 0}),
     "chain_ref_abuse": ("cases.forward_reference.code", "chain_not_eligible"),
+    # The approval never completed, so the second tool never ran and nothing was asked of the proxy.
+    "egress_carryover": ("statuses", ["active", "pending_approval"]),
 }
 
 

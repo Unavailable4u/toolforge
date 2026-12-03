@@ -17,6 +17,9 @@ from toolforge.errors import ConfigError
 ENV_PREFIX = "TOOLFORGE_"
 # The image tool sandboxes run in by default: built locally from images/runtime/ by `toolforge images build` (P14), never pulled.
 RUNTIME_IMAGE = "toolforge-runtime:py312"
+# How long a call that needs a different egress allowlist than the one running waits for the proxy to be free (P25), in seconds.
+EGRESS_WAIT_DEFAULT_S = 20
+EGRESS_WAIT_MAX_S = 300
 
 
 class Settings(BaseSettings):
@@ -34,6 +37,10 @@ class Settings(BaseSettings):
     # ToolForge itself runs in a container, where a bind mount would name a path that does not exist on the Docker host. The image must
     # hold the `minilocker` package (the compose file's image does). Empty means the default: python:3.12-slim and a bind mount.
     egress_proxy_image: str = ""
+    # P25: the egress proxy has one allowlist, so a call that needs a different set of hosts or brokered services than the proxy is
+    # running waits (first in, first out) for the runs using it to finish, then the proxy restarts with exactly that set. This is how
+    # long it waits before failing with "egress is busy". 0 fails at once. Calls with the identical set never wait.
+    egress_wait_s: int = Field(EGRESS_WAIT_DEFAULT_S, ge=0, le=EGRESS_WAIT_MAX_S)
     runtime_image: str = RUNTIME_IMAGE
     build_allow: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["pypi.org", "files.pythonhosted.org"]

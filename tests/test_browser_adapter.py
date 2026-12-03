@@ -18,6 +18,7 @@ from toolforge.errors import SandboxUnavailable
 from toolforge.ledger import ToolforgeLedger
 from toolforge.sandbox import FakeRunner, browser_adapter
 from toolforge.sandbox.browser_adapter import BrowserAdapter, browser_for
+from toolforge.sandbox.minilocker_runner import EgressLease, Reconfiguration
 
 STEPS = browser_plan.render_plan(PLAN, {"topic": "weather"}, [HOST])
 EVENTS = [
@@ -72,12 +73,16 @@ class Pool:
         self.acquired: list[tuple[str, ...]] = []
         self.released = 0
         self.busy = False
+        self.reconfigured: Reconfiguration | None = None
 
     def acquire(self, hosts: Any) -> Manager:
         if self.busy:
             raise SandboxUnavailable("egress is busy")
         self.acquired.append(tuple(hosts))
         return self.rig.manager
+
+    def lease(self, hosts: Any) -> EgressLease:
+        return EgressLease(self.acquire(hosts), self.reconfigured)
 
     def release(self) -> None:
         self.released += 1
@@ -145,6 +150,27 @@ def test_the_ledger_holds_the_container_its_connections_and_its_end_but_no_page_
     assert events[2]["payload"]["source"] == "browser" and events[2]["payload"]["host"] == "ads.example.net"
     assert events[2]["payload"]["proxy_ts"] == 2.0
     assert "Rain on Tuesday" not in Path(rig.ledger).read_text(encoding="utf-8")
+
+
+def test_a_proxy_restart_for_the_plan_is_in_its_ledger_and_is_not_an_attempt(rig: Rig) -> None:
+    rig.pool.reconfigured = Reconfiguration((), (HOST,), (), ())
+    outcome = rig.run()
+    events = rig.chain()
+    assert events[0]["type"] == "egress.reconfigured"
+    assert events[0]["payload"] == {
+        "hosts_before": [],
+        "hosts_after": [HOST],
+        "services_before": [],
+        "services_after": [],
+    }
+    assert (
+        outcome.egress_attempts == 3 and outcome.blocked == 1
+    )  # the restart is not a connection the browser made
+
+
+def test_a_plan_that_did_not_restart_the_proxy_writes_no_such_event(rig: Rig) -> None:
+    rig.run()
+    assert "egress.reconfigured" not in [e["type"] for e in rig.chain()]
 
 
 def test_an_unreadable_proxy_log_is_not_measured_never_zero(rig: Rig) -> None:

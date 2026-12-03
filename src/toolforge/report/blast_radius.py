@@ -17,8 +17,9 @@ five rules, because that builder was written for an agent's task and a tool vers
 * **Egress is judged against what was declared (P09).** The containment run has no network, so it can only say `no_route`. A real call
   of a tool with approved hosts does reach the network through the egress proxy; each connection the proxy logged for that sandbox is
   compared with the hosts the call's own `forge.call.started` event declared, and only a host that was not declared is a violation.
-  A proxy that could not be read is `not measured`. The proxy has one allowlist for every tool and lets subdomains through, so
-  "declared" is the manifest, not what the proxy enforced; the footer says so.
+  A proxy that could not be read is `not measured`. The proxy has one allowlist at a time, shared only by runs that overlap in time
+  (a run with a different set of hosts waits for it, P25), and it lets subdomains through, so "declared" is the manifest, not exactly
+  what the proxy enforced; the footer says so.
 * **Hostile text.** File names, paths and anything else that came from the tool are cleaned (`textsafety.sanitize`) before they are
   stored, printed or turned into HTML.
 
@@ -70,9 +71,10 @@ NOT_APPLICABLE = {
 FOOTER = (
     "A clean report is evidence, not proof. It says what was observed in the runs listed here, inside the sandbox. Decoys are noticed "
     "by access time and by values that reach output or files; reading an environment variable and telling nobody is not seen. "
-    "'not measured' means nothing was observed and no claim is made. Egress is checked against the hosts the tool declared, but the egress "
-    "proxy has one allowlist for all tools (and passes subdomains of an allowed host), so a tool could reach a host approved for another "
-    "tool; the report shows the hosts that were actually contacted. The container is the security boundary."
+    "'not measured' means nothing was observed and no claim is made. Egress is checked against the hosts the tool declared. The egress "
+    "proxy runs one allowlist at a time, shared only by runs that overlap in time (a run with a different set of hosts waits for the "
+    "proxy, and nothing carries over from an earlier run), but it passes subdomains of an allowed host and runs with the identical set "
+    "share it; the report shows the hosts that were actually contacted. The container is the security boundary."
 )
 
 # Verdict statuses, strongest first.

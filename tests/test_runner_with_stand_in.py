@@ -326,7 +326,9 @@ def test_egress_events_are_logged_once_each_in_order(tmp_path: Path) -> None:
     manager.events.append({"ts": 2.5, "host": "evil.test", "decision": "blocked", "port": 443})
     handle.run(["curl", "y"], 5, 100)
     summary = handle.close()
-    logged = [e for e in handle.events() if e["type"].startswith("egress.")]
+    logged = [
+        e for e in handle.events() if e["type"].startswith("egress.") and e["type"] != "egress.reconfigured"
+    ]
     assert [e["type"] for e in logged] == [
         "egress.allowed",
         "egress.blocked",

@@ -61,7 +61,7 @@ def test_the_pool_starts_the_proxy_with_only_the_requested_services() -> None:
     assert pool.services == {"github"} and pool.users == 1
 
 
-def test_a_covered_request_shares_the_proxy_and_a_new_service_waits_for_idle() -> None:
+def test_an_identical_request_shares_the_proxy_and_a_new_service_waits_for_idle() -> None:
     made: list[BrokerManager] = []
 
     def factory(hosts, broker=None):  # type: ignore[no-untyped-def]
@@ -77,8 +77,9 @@ def test_a_covered_request_shares_the_proxy_and_a_new_service_waits_for_idle() -
     pool.release()
     pool.release()
     second = pool.acquire((), ["slack"])
-    assert second is not first and pool.services == {"github", "slack"} and pool.allowed == {"a.example"}
-    assert sorted(second.broker) == ["github", "slack"]
+    # Exactly what was asked for: neither github nor a.example is carried over (P25).
+    assert second is not first and pool.services == {"slack"} and pool.allowed == frozenset()
+    assert sorted(second.broker) == ["slack"]
 
 
 def test_a_host_only_pool_still_calls_the_factory_with_hosts_only() -> None:

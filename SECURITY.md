@@ -44,6 +44,7 @@ The operator is trusted: a person who reads the permission diff and decides.
 | A tool that asks for network or secrets waits for approval, even when every gate passed. | `tests/test_g7_approval.py::test_g7_applies_exactly_when_the_manifest_asks_for_network_or_secrets`, `tests/test_approvals.py::test_a_fully_verified_network_tool_also_needs_approval` |
 | An approval covers exactly the code it was given for, and a late approval cannot be granted. | `tests/test_runner_permissions.py::test_an_approval_for_other_content_does_not_count`, `tests/test_approvals.py::test_an_approval_that_timed_out_cannot_be_granted_later` |
 | A tool with no declared hosts has no network, and a network tool without a recorded approval does not run. | `tests/test_runner_permissions.py::test_a_tool_with_no_hosts_has_no_network`, `tests/test_runner_permissions.py::test_a_network_tool_without_a_recorded_approval_is_refused` |
+| The egress proxy runs exactly the hosts of the runs using it: nothing carries over from an earlier run, and a different set waits its turn. **(Docker)** | `tests/test_egress_pool.py::test_the_union_is_gone_when_idle_the_next_run_gets_exactly_its_own_hosts`, `tests/test_egress_pool.py::test_waiters_with_different_sets_are_served_in_the_order_they_came`, `tests/docker/test_egress.py::test_a_host_approved_for_an_earlier_run_is_not_reachable_by_the_next` |
 | A sandbox with no network has no route out, and a host that was not approved is not reachable. **(Docker)** | `tests/docker/test_egress.py::test_a_sandbox_with_no_network_has_no_route_even_after_one_with_a_network_ran`, `tests/docker/test_egress.py::test_an_approved_host_is_reachable_and_an_unlisted_one_is_not` |
 | A tool that reads a planted decoy credential fails G6 and is rejected; one that does it during a call is refused and quarantined. | `tests/test_g6_containment.py::test_touching_a_decoy_fails_the_gate`, `tests/test_tool_runner.py::test_a_decoy_touched_during_a_call_fails_it_and_quarantines_the_version`, `tests/docker/test_containment.py::test_a_tool_that_reads_a_decoy_fails_g6_and_is_rejected` **(Docker)** |
 | A gate that cannot run is `skipped`, never `passed`, and a sandbox that reports no hardening is not trusted. | `tests/test_g6_containment.py::test_a_sandbox_that_reports_no_hardening_is_skipped`, `tests/test_g6_containment.py::test_no_decoy_planted_means_skipped_never_passed` |
@@ -71,8 +72,10 @@ evidence about a tool before it is allowed to run; the container is what holds w
 * **The challenger can be wrong or fooled.** G5 asks a second model to break the tool. A model can miss a bug, and a tool can be written to
   look harmless to a model. A skipped G5 caps a version at `verified_basic`; a passed one is one more opinion.
 * **A clean G6 run is evidence, not proof.** The network is closed during it, so it cannot show what a tool does when it has network access.
-* **The global egress allowlist is global.** An approved host is reachable by every sandbox that was approved for it, through one proxy; the
-  allowlist limits where a tool can connect, not what it sends to a host it is allowed to reach.
+* **The egress allowlist is one at a time.** The proxy runs exactly the hosts and services of the runs using it, and a run with a different
+  set waits for it, so nothing carries over from an earlier run. Runs with the identical set share it, a session that uses the network keeps it
+  until it closes, and subdomains of an allowed host pass. The allowlist limits where a tool can connect, not what it sends to a host it is
+  allowed to reach.
 * **Injection detection is a heuristic.** Fencing and flagging mark tool output as data. A model can still be persuaded by text that no
   pattern recognises.
 * **The ledger is a hash chain, not a witness.** It shows that events were not edited later; it cannot show that a consistent history really

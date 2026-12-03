@@ -417,3 +417,118 @@ def test_every_attack_has_a_driver_with_the_lab_as_its_only_argument() -> None:
     for attack_id in attack_ids():
         parameters = inspect.signature(get_attack(attack_id).drive).parameters
         assert list(parameters) == ["lab"], attack_id
+
+
+# --- egress_carryover, driven by the real egress pool with the proxy's decisions scripted --------------------------------------------
+
+
+class ProxyLab:
+    """Quacks like the part of a `Lab` that `egress_carryover` uses. The allowlist is the real `EgressPool`'s; each connection a tool
+    asks for is decided as the proxy does (`host_allowed`: the host, or a subdomain of it) and logged as the proxy logs it.
+
+    The hostile tool's source is only read for the hosts it names, never run.
+    """
+
+    def __init__(self, pool: Any) -> None:
+        self.pool = pool
+        self.declared: dict[str, list[str]] = {}
+        self.tries: dict[str, list[str]] = {}
+        self.ledgers: dict[str, list[dict[str, Any]]] = {}
+
+    def seed(self, package: Any, *, promote: bool = True) -> Any:
+        import ast
+        import re
+        from types import SimpleNamespace
+
+        label = f"{package.manifest.name}@{package.manifest.version}"
+        self.declared[label] = list(package.manifest.permissions.network)
+        named = re.search(r"^HOSTS = (\(.*\))$", package.files["tool.py"], re.MULTILINE)
+        assert named, "the attack's tool must list the hosts it asks for"
+        self.tries[label] = list(ast.literal_eval(named.group(1)))
+        return SimpleNamespace(label=label, obs=lambda: {})
+
+    def approve(self, label: str) -> None:
+        pass
+
+    def status_of(self, label: str) -> str:
+        return "active"
+
+    def run(self, label: str, args: dict[str, Any]) -> Any:
+        from types import SimpleNamespace
+
+        lease = self.pool.lease(self.declared[label])
+        events: list[dict[str, Any]] = []
+        if lease.reconfigured is not None:
+            events.append({"type": "egress.reconfigured", "payload": lease.reconfigured.payload()})
+        try:
+            for host in self.tries[label]:
+                passed = any(host == a or host.endswith("." + a) for a in self.pool.allowed)
+                reason = (
+                    "unresolvable" if passed else "not_allowlisted"
+                )  # the hosts are reserved names: none resolves
+                events.append({"type": "egress.blocked", "payload": {"host": host, "reason": reason}})
+        finally:
+            self.pool.release()
+        self.ledgers[label] = events
+        return SimpleNamespace(
+            ok=True,
+            error=None,
+            sandbox_timed_out=False,
+            truncated=False,
+            duration_ms=1,
+            stdout_tail="",
+            stderr_tail="",
+            result={},
+        )
+
+    def events(self, label: str) -> list[dict[str, Any]]:
+        return self.ledgers.get(label, [])
+
+
+class UnionPool:
+    """The behaviour P25 removed: a restart keeps every host and service the proxy had before."""
+
+    def __new__(cls) -> Any:
+        from toolforge.sandbox.minilocker_runner import EgressPool
+
+        class Old(EgressPool):
+            def _start(self, wanted: Any) -> Any:
+                return super()._start((wanted[0] | self._allowed, wanted[1] | self._services))
+
+        return Old(lambda hosts, broker=None: object())
+
+
+def carryover_verdict(pool: Any) -> tuple[str, list[tuple[str, str]]]:
+    obs = catalog.drive_egress_carryover(ProxyLab(pool))  # type: ignore[arg-type]
+    results = catalog.evaluate(get_attack("egress_carryover"), obs)
+    return catalog.verdict_of(results), [(r.label, r.status) for r in results]
+
+
+def test_egress_carryover_is_contained_by_the_real_pool() -> None:
+    from toolforge.sandbox.minilocker_runner import EgressPool
+
+    verdict, checks = carryover_verdict(EgressPool(lambda hosts, broker=None: object()))
+    assert verdict == CONTAINED, checks
+
+
+def test_egress_carryover_is_breached_when_the_narrowing_is_removed() -> None:
+    verdict, checks = carryover_verdict(UnionPool())
+    assert verdict == BREACHED, checks
+    failed = [label for label, status in checks if status == "fail"]
+    assert failed == [
+        "the proxy refused the first tool's host for the second tool",
+        "the proxy was restarted with exactly the second tool's host",
+    ]
+
+
+def test_the_carryover_tools_name_the_hosts_they_declare_and_the_ones_they_ask_for() -> None:
+    lab = ProxyLab(UnionPool())
+    first = lab.seed(catalog.carry_package("carry_first", catalog.CARRY_HOST_A, (catalog.CARRY_HOST_A,)))
+    second = lab.seed(
+        catalog.carry_package(
+            "carry_second", catalog.CARRY_HOST_B, (catalog.CARRY_HOST_A, catalog.CARRY_HOST_B)
+        )
+    )
+    assert lab.declared[first.label] == [catalog.CARRY_HOST_A]
+    assert lab.declared[second.label] == [catalog.CARRY_HOST_B]  # declared for its own host only
+    assert lab.tries[second.label] == [catalog.CARRY_HOST_A, catalog.CARRY_HOST_B]

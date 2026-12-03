@@ -74,7 +74,7 @@
         "P09",
         "P14a"
       ],
-      "limit": "One egress allowlist is shared by every tool. Live calls need Docker and the egress proxy."
+      "limit": "One egress allowlist at a time: runs that need different hosts take turns. Live calls need Docker and the egress proxy."
     },
     {
       "name": "Web pages",

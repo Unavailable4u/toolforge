@@ -88,7 +88,7 @@ Not measured yet. Run `toolforge attacks run --json runs/attacks (docs/ATTACKS.m
 
 ## Limits, said plainly
 
-- One egress allowlist for every tool
+- One egress allowlist at a time
 - The challenger can be wrong
 - Static checks are advisory
 - The container is not a virtual machine

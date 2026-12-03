@@ -60,7 +60,8 @@ def test_show_prints_the_whole_request(pending, ledgers, capsys) -> None:
     assert main(["approvals", "show", str(pending)]) == 0
     text = out(capsys)
     assert "WEAKER EVIDENCE: G5, G6" in text and "permission diff" in text and "Blast Radius:" in text
-    assert "limit: The egress proxy has one allowlist" in text
+    assert "limit: The egress proxy runs one allowlist at a time" in text
+    assert "nothing carries over from an earlier run" in text
 
 
 def test_show_an_unknown_id_is_an_error(tmp_home, ledgers, capsys) -> None:

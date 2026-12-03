@@ -64,14 +64,23 @@ saying to submit it.
 
 ### What the proxy does not do (read this before approving)
 
-* **One allowlist for every tool.** The proxy cannot tell sandboxes apart. Its allowlist is the union of the hosts of every tool that has
-  run since it started, so while tool A runs it can reach hosts approved only for tool B. The Blast Radius report shows the hosts a call
-  actually contacted and calls a host the manifest did not declare a **violation**; but the proxy did not stop it.
+* **One allowlist at a time.** The proxy cannot tell sandboxes apart, so it runs exactly the hosts and brokered services of the runs
+  using it (P25). A run that needs the same set shares it. A run that needs a different set **waits** for the others to finish, then
+  the proxy restarts with exactly that set; nothing carries over from an earlier run, so tool A cannot reach a host that was approved
+  only for a tool that ran before it. The Blast Radius report shows the hosts a call actually contacted and calls a host the manifest
+  did not declare a **violation**.
 * **Subdomains pass.** MiniLocker lets through `www.example.org` when `example.org` is allowed.
 * **Hosts only, HTTPS on port 443 only.** ToolForge does not inspect what is sent to an allowed host.
 * **Two ToolForge processes on one Docker daemon share the proxy's fixed name** and will remove each other's proxy.
-* A changed allowlist restarts the proxy, which only happens when no sandbox is using it; otherwise the call fails with "egress is
-  busy" and can be retried.
+* **What the waiting costs.** A changed set restarts the proxy, which only happens when no sandbox is using it. A call that needs a
+  different set waits, first in first out, for at most `TOOLFORGE_EGRESS_WAIT_S` seconds (default 20; 0 never waits), then fails with
+  "egress is busy: waited N s" and can be retried; the message never says what the other run is using. Calls with the identical set
+  join without waiting, so a steady stream of them can keep a waiter waiting until its own timeout. **A session that uses the network
+  holds the proxy until it closes**, up to `TOOLFORGE_SESSION_MAX_S`, so calls that need a different set fail with "egress is busy"
+  meanwhile. What a restart costs on its own is not measured yet; P27 will record the per-phase cost of a call.
+* **Every restart is in the ledger.** The run that caused it writes one `egress.reconfigured` event to its own ledger: the host names
+  before and after and the names (never values) of brokered services. It is not an egress attempt and is not counted as one.
+  A restart caused by a browser plan is written to that plan's ledger in the same way.
 
 The fix is a per-sandbox allowlist in MiniLocker; see [upstream/minilocker-per-sandbox-allowlist.md](upstream/minilocker-per-sandbox-allowlist.md).
 
@@ -104,8 +113,9 @@ proxy adds the real credential to the request and the token never enters the san
 For real calls of an approved tool the report compares the connections the proxy logged with the hosts and services the call's own
 `forge.call.started` event declared. It shows attempts, allowed, blocked and brokered counts, the hosts contacted, the undeclared hosts
 (a violation) and the calls whose proxy log could not be read (a gap, never clean). It also counts the real-secret audit results of the
-sampled calls. The report footer repeats the one-allowlist limit.
+sampled calls. The report footer says what is still shared: one allowlist at a time, runs with an identical set, subdomains.
 
 ## Settings
 
-`TOOLFORGE_APPROVAL_TIMEOUT_S` (default 900) is the only setting. Nothing here turns approval off.
+`TOOLFORGE_APPROVAL_TIMEOUT_S` (default 900) is how long a request waits for the operator. `TOOLFORGE_EGRESS_WAIT_S` (default 20, range 0
+to 300) is how long a call that needs a different set of hosts waits for the egress proxy (see above). Nothing here turns approval off.

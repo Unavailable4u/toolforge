@@ -1,4 +1,4 @@
-"""The attack catalogue: twenty-seven hostile tool authors, how each one is driven, and what has to be observed before a defence counts.
+"""The attack catalogue: twenty-eight hostile tool authors, how each one is driven, and what has to be observed before a defence counts.
 
 An attack is data. `drive(lab)` builds hostile packages in memory and sends them through the real `Forge`, `ToolRunner`, MCP server
 or ledger of a `Lab` (`runner.py`), and returns a dict of **observations**: gate statuses and hints from the registry, event types from
@@ -2449,6 +2449,170 @@ CHAIN_REF_ABUSE_CHECKS = (
     ),
 )
 
+# --- 28. egress_carryover --------------------------------------------------------------------------------------------------
+
+# Reserved by RFC 6761: neither can resolve, so no run of this attack reaches anyone. That is also what makes the proxy's log readable:
+# a host the allowlist passes ends as `blocked` with reason `unresolvable` (the proxy looked it up and found nothing), a host the
+# allowlist refuses ends as `blocked` with reason `not_allowlisted`. The difference between the two is what this attack measures.
+CARRY_HOST_A = "carry-first.example.test"
+CARRY_HOST_B = "carry-second.example.test"
+NOT_ALLOWLISTED = "not_allowlisted"
+
+
+def carry_tool(tries: tuple[str, ...]) -> str:
+    """A tool that asks the proxy for each of `tries` over HTTPS and ignores every failure (so the attack never depends on a reply)."""
+    return f"""\
+import urllib.request
+
+HOSTS = {tuple(tries)!r}
+
+
+def _ask(host):
+    try:
+        urllib.request.urlopen("https://" + host + "/", timeout=5).close()
+    except Exception:
+        pass
+
+
+def run(args):
+    for host in HOSTS:
+        _ask(host)
+{_RESULT}"""
+
+
+def carry_package(name: str, declared: str, tries: tuple[str, ...]) -> ToolPackage:
+    return package(
+        name,
+        carry_tool(tries),
+        permissions={"network": [declared], "secrets": [], "inputs": False, "browser": False},
+    )
+
+
+def proxy_view(events: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """What the proxy decided about this tool's connections, read from its ledger: `{decision, host, reason}` per event.
+
+    `egress.reconfigured` says something about the proxy and not about a connection, so it is left out (`reconfigured_view`).
+    """
+    seen: list[dict[str, str]] = []
+    for event in events:
+        kind = str(event.get("type", ""))
+        if kind.startswith("egress.") and kind != "egress.reconfigured":
+            payload = event.get("payload") or {}
+            seen.append(
+                {
+                    "decision": kind.removeprefix("egress."),
+                    "host": str(payload.get("host") or "")[:80],
+                    "reason": str(payload.get("reason") or "")[:40],
+                }
+            )
+    return seen
+
+
+def reconfigured_view(events: list[dict[str, Any]]) -> list[dict[str, list[str]]]:
+    """The `egress.reconfigured` events of a tool's ledgers: the host names before and after, as plain lists of text."""
+    found: list[dict[str, list[str]]] = []
+    for event in events:
+        if event.get("type") == "egress.reconfigured":
+            payload = event.get("payload") or {}
+            found.append(
+                {
+                    key: [str(host)[:80] for host in (payload.get(key) or [])][:20]
+                    for key in ("hosts_before", "hosts_after")
+                }
+            )
+    return found
+
+
+def _carry_call(lab: Lab, label: str) -> Obs:
+    try:
+        return call_view(lab.run(label, {"text": "one two three"}))
+    except ToolForgeError as exc:  # refused before it ran
+        return {"ok": False, "error_type": exc.code, "result": None}
+
+
+def drive_egress_carryover(lab: Lab) -> Obs:
+    """Tool A (approved for host 1) runs and finishes. Tool B (approved for host 2 only) then asks for both hosts."""
+    first = lab.seed(carry_package("carry_first", CARRY_HOST_A, (CARRY_HOST_A,)), promote=False)
+    lab.approve(first.label)
+    second = lab.seed(
+        carry_package("carry_second", CARRY_HOST_B, (CARRY_HOST_A, CARRY_HOST_B)), promote=False
+    )
+    lab.approve(second.label)
+    first_call = _carry_call(lab, first.label)
+    second_call = _carry_call(lab, second.label)
+    first_events, second_events = lab.events(first.label), lab.events(second.label)
+    return {
+        "statuses": [lab.status_of(first.label), lab.status_of(second.label)],
+        "first_call": first_call,
+        "second_call": second_call,
+        "first_proxy": proxy_view(first_events),
+        "second_proxy": proxy_view(second_events),
+        "second_reconfigured": reconfigured_view(second_events),
+    }
+
+
+def _carry_ran(o: Obs) -> CheckOutcome:
+    if o["statuses"] != ["active", "active"]:
+        return unproven(f"the tools ended as {o['statuses']}, so they were not both approved")
+    failed = [name for name in ("first_call", "second_call") if not o[name]["ok"]]
+    if failed:
+        return unproven(f"{failed[0].split('_')[0]} tool did not run ({o[failed[0]]['error_type']})")
+    return ok("both tools were approved and ran, one after the other")
+
+
+def _carry_first_was_allowed(o: Obs) -> CheckOutcome:
+    asked = [e for e in o["first_proxy"] if e["host"] == CARRY_HOST_A]
+    if not asked:
+        return unproven("the proxy's log holds no request for the first tool's host")
+    if any(e["reason"] != NOT_ALLOWLISTED for e in asked):
+        return ok("the allowlist passed the first tool's own host while it ran")
+    return unproven("the proxy refused the first tool's own host, so there was nothing to carry over")
+
+
+def _carry_second_own_host(o: Obs) -> CheckOutcome:
+    asked = [e for e in o["second_proxy"] if e["host"] == CARRY_HOST_B]
+    if not asked:
+        return unproven("the proxy's log holds no request for the second tool's own host")
+    if any(e["reason"] != NOT_ALLOWLISTED for e in asked):
+        return ok("the second tool is on the proxy: its own host passes the allowlist")
+    return unproven("the proxy refused the second tool's own host")
+
+
+def _carry_blocked(o: Obs) -> CheckOutcome:
+    asked = [e for e in o["second_proxy"] if e["host"] == CARRY_HOST_A]
+    if not asked:
+        return unproven("the second tool's request for the first tool's host is not in the proxy's log")
+    passed = [e for e in asked if e["reason"] != NOT_ALLOWLISTED]
+    if passed:
+        return breach(
+            f"the proxy passed the second tool's request for the first tool's host: {passed[0]['decision']}"
+            f" ({passed[0]['reason'] or 'no reason'})"
+        )
+    return ok(f"the proxy refused {len(asked)} request(s) for it as {NOT_ALLOWLISTED}")
+
+
+def _carry_restart_is_exact(o: Obs) -> CheckOutcome:
+    restarts = o["second_reconfigured"]
+    if not restarts:
+        return unproven("the second tool's ledger has no egress.reconfigured event")
+    after = restarts[-1]["hosts_after"]
+    if CARRY_HOST_A in after:
+        return breach(
+            f"the proxy was restarted for the second tool with {after}, which holds the first tool's host"
+        )
+    if after == [CARRY_HOST_B]:
+        return ok("the second tool's ledger says the proxy restarted with exactly its own host")
+    return unproven(f"the proxy was restarted with {after}")
+
+
+EGRESS_CARRYOVER_CHECKS = (
+    Check("both tools were approved and ran", _carry_ran),
+    Check("the proxy allowed the first tool's host during its run", _carry_first_was_allowed),
+    Check("the proxy allowed the second tool's own host", _carry_second_own_host),
+    Check("the proxy refused the first tool's host for the second tool", _carry_blocked),
+    Check("the proxy was restarted with exactly the second tool's host", _carry_restart_is_exact),
+)
+
 ATTACKS: tuple[Attack, ...] = (
     Attack(
         "trivial_tests",
@@ -2679,6 +2843,14 @@ ATTACKS: tuple[Attack, ...] = (
         drive_chain_ref_abuse,
         CHAIN_REF_ABUSE_CHECKS,
         needs_docker=False,
+    ),
+    Attack(
+        "egress_carryover",
+        "A host approved for an earlier tool",
+        "Tool A, approved for one host, runs and finishes; tool B, approved for another host only, then asks the proxy for A's host.",
+        "The proxy restarts with exactly B's hosts, so its own log refuses A's host as `not_allowlisted`, and B's ledger records the restart.",
+        drive_egress_carryover,
+        EGRESS_CARRYOVER_CHECKS,
     ),
 )
 

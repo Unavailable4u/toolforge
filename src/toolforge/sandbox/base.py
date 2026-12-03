@@ -161,13 +161,23 @@ def check_run_args(argv: Any, timeout_s: Any, max_out: Any) -> list[str]:
     return list(argv)
 
 
+# `egress.*` events that say something about the proxy and not about a connection a sandbox made (P25: the proxy was restarted with a
+# new allowlist for this run). They are never counted as an egress attempt, wherever in a ledger they are written.
+PROXY_EVENT_TYPES = ("egress.reconfigured",)
+
+
 def split_events(events: Iterable[dict]) -> tuple[list[dict], list[dict]]:
     """(decoy events, egress events) from a ledger event list: MiniLocker's native `canary.*` and `egress.*` names.
 
-    The decoy events include `canary.seeded`, which only says the decoys were planted. Most callers want `decoy_violations`.
+    The decoy events include `canary.seeded`, which only says the decoys were planted. Most callers want `decoy_violations`. The egress
+    events are the proxy's decisions about connections; `PROXY_EVENT_TYPES` are not among them.
     """
     decoys = [copy.deepcopy(e) for e in events if str(e.get("type", "")).startswith("canary.")]
-    egress = [copy.deepcopy(e) for e in events if str(e.get("type", "")).startswith("egress.")]
+    egress = [
+        copy.deepcopy(e)
+        for e in events
+        if str(e.get("type", "")).startswith("egress.") and e.get("type") not in PROXY_EVENT_TYPES
+    ]
     return decoys, egress
 
 
