@@ -24,9 +24,11 @@ deletes blob files only (see "Garbage collection").
 | `calls` | One row per finished call: ok, duration, error class, session id, time. |
 | `approvals` | One row per approval request: its state (`pending`, `approved`, `denied`), who decided and the request document. The flow is in [approvals](approvals.md). |
 | `tool_search` | The full-text index over name, description, `when_to_use` and example text. It has rows only for `active` versions. |
+| `demand` | One row per need that `forge_find` could not meet: the cleaned query, how often, first and last seen, best confidence (`none` or `low`). See "Demand signals". |
 | `schema_version` | The migrations applied. |
 
-Rules that hold everywhere: versions are immutable, rows are never deleted, every timestamp is a UTC ISO string ending in `Z`.
+Rules that hold everywhere: versions are immutable, rows are never deleted (except in `demand`, which is pruned; see below), every
+timestamp is a UTC ISO string ending in `Z`.
 Migrations are an ordered list in `registry/db.py` that is applied once and in order; a database written by a newer ToolForge is
 refused rather than guessed at.
 
@@ -101,6 +103,37 @@ success rate. The query is reduced to at most 12 plain words and every word is q
 carry FTS syntax. Words are stemmed and `word_count` is found by "word". Candidates are the best bm25 matches
 (fixed weights favouring the name over the description over the examples); they are then re-ranked with the match, a smoothed success
 rate, recency and permissions, and each hit carries a `confidence` and a `why`. The formula and its constants are in `docs/repair.md`.
+
+## Demand signals
+
+A `forge_find` that returns nothing, or whose best match has `low` confidence, is a sign that agents need a tool nobody has built. ToolForge
+counts those searches (`services/demand.py`) so that you can see them:
+
+```text
+toolforge wanted                  # most asked first
+toolforge wanted --min-count 3 --json
+```
+
+The dashboard's **Wanted** page shows the same rows. Each row ends with the command that would start a build for it
+(`toolforge build '<goal>'`, shell-quoted); nothing is built for you, and a build goes through every gate and approval like any other.
+
+**What is stored.** One row per need in the `demand` table: the query, a count, the first and last time it was seen, and the best confidence
+any match reached. Two phrasings of one need share a row: the key is a hash of the query's words, lower-cased, lightly stemmed,
+de-duplicated and sorted, so "count words in a file" and "words in a file, count" are one need. Only the first phrasing is kept. The query is
+cleaned (no invisible or control characters, whitespace collapsed) and cut to 200 characters. A query in which `secretscan` finds anything
+secret-shaped is not stored at all, not even counted. A query with no word in it is not recorded. **No caller identity is stored**: no
+session, client or agent id. The query text can still hold whatever an agent typed, such as a name or a path; the secret scan is an early
+warning, not a guarantee.
+
+**For how long.** `TOOLFORGE_DEMAND_RETENTION_DAYS` (default 90): every time a miss is recorded, rows not seen for that many days are deleted,
+and `toolforge wanted` and the page hide them at once. `0` turns recording off and deletes every row at the next miss.
+`TOOLFORGE_DEMAND_MAX_ROWS` (default 2000) caps the table: past it, the rows last seen on the oldest day go first, and among those the
+rarest. Pruning happens only when a miss is recorded, so with retention set to 0 and no further searches, old rows stay in the file (hidden
+from every view) until the next `forge_find` miss.
+
+**Who can read it.** The operator only. A query is one agent's text, and showing it to another agent would open a channel between them.
+`list_wanted` is in `OPERATOR_ONLY`, so the server package can never import it; no meta tool reads the table; and the `forge_find` reply is
+the same whether or not a row was written. A failure to record is logged and never reaches the agent.
 
 ## Statistics
 

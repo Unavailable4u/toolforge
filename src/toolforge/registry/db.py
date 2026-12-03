@@ -9,7 +9,8 @@ SQLite in WAL mode with a busy timeout, standard library only. Two rules keep it
 * Reads outside a transaction use one read-only connection per thread and never wait for a writer. Reads inside a transaction
   use the writer's connection, so code sees its own uncommitted changes.
 
-Nothing is ever deleted: statuses and rows are the history. All timestamps are UTC ISO strings ending in `Z`.
+Nothing is ever deleted: statuses and rows are the history. The one exception is the `demand` table (P30), which holds agent search
+text rather than history and is pruned by age and by count. All timestamps are UTC ISO strings ending in `Z`.
 """
 
 from __future__ import annotations
@@ -185,12 +186,29 @@ _P13_SCHEMA: tuple[str, ...] = (
     "CREATE INDEX sessions_by_version ON sessions(version_id, state)",
 )
 
+# P30. One row per distinct need that `forge_find` could not meet (no result, or only low-confidence ones). `key` is the SHA-256 of the
+# query's sorted, normalised words, so two phrasings of one need share a row. `query` is the first phrasing seen, cleaned and capped at 200
+# characters; a query with secret-shaped text is never stored. `best_confidence` is `none` (nothing matched) or `low`, the best seen for this
+# need. Unlike every other table, rows here are deleted: `services/demand.py` prunes them by age and by count (`docs/registry.md`).
+_P30_SCHEMA: tuple[str, ...] = (
+    """CREATE TABLE demand (
+        key TEXT PRIMARY KEY,
+        query TEXT NOT NULL,
+        count INTEGER NOT NULL CHECK (count >= 1),
+        first_seen TEXT NOT NULL,
+        last_seen TEXT NOT NULL,
+        best_confidence TEXT NOT NULL CHECK (best_confidence IN ('none', 'low'))
+    )""",
+    "CREATE INDEX demand_by_last_seen ON demand(last_seen)",
+)
+
 # Append only. A released migration is never edited: later patches add a new entry.
 MIGRATIONS: list[Migration] = [
     Migration(1, "initial schema", _INITIAL_SCHEMA),
     Migration(2, "search index", (_create_search_index,)),
     Migration(3, "regression cases, problem reports and repairs", _P12_SCHEMA),
     Migration(4, "session metadata", _P13_SCHEMA),
+    Migration(5, "demand signals", _P30_SCHEMA),
 ]
 
 

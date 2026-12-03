@@ -27,6 +27,13 @@ inside a sandbox.
   dashboard, a scripted demo with a recording, a landing site and a guided tour of the recording (P15 to P20).
 * **Optional:** portable signed bundles with provenance (S01) and declarative tool chains (S02).
 
+### Added after that (P30)
+
+* Demand signals: a `forge_find` that finds nothing, or only low-confidence matches, is counted (cleaned query, never one with
+  secret-shaped text, no caller identity) so the operator can see which tools agents want: `toolforge wanted` and the dashboard's
+  Wanted page. Agents cannot read it, and their `forge_find` reply does not change. `TOOLFORGE_DEMAND_RETENTION_DAYS` (90; 0 turns it
+  off) and `TOOLFORGE_DEMAND_MAX_ROWS` (2000) bound what is kept.
+
 ### Added after that (P22)
 
 * Ruff's security (`S`), bugbear (`B`), blind-except (`BLE`) and unused-`noqa` (`RUF100`) rules are on. Every silenced security or

@@ -1,7 +1,7 @@
 # The operator dashboard
 
 `toolforge dashboard` serves a small web page for the person who runs ToolForge. It shows the registry, why a tool was accepted or
-rejected, the permissions an approval request asks for, the Blast Radius report, the live event stream and the sessions, and it lets
+rejected, the permissions an approval request asks for, the Blast Radius report, the live event stream, the sessions and the tools agents searched for and did not find, and it lets
 the operator approve, deny, promote, quarantine, release, roll back and close a session. It is FastAPI plus one static page of plain
 JavaScript. There is no build step and no other dependency.
 
@@ -48,6 +48,10 @@ machines, not against other users or programs on this one.
 * **Approvals**: the permission diff first (what the version adds to, keeps from and removes from the active one), then, for a browser plan, every step it will run, then the gates, the skipped
   gates, whether each brokered secret has a broker, and what the network allowance does not stop. The diff is the decision, not the description.
 * **Sessions**: open and closed sessions by public name, and a **Close** button.
+* **Wanted**: what agents searched for with `forge_find` and did not find (no match, or only a low-confidence one), most asked first: the
+  query, how often, the best match it got, first and last seen, and the `toolforge build` command that would start a build for it, to copy.
+  The page runs nothing. The queries are agent text, cleaned by the server and written with `textContent`; what is stored and for how long is
+  in [the registry](registry.md#demand-signals). With `TOOLFORGE_DEMAND_RETENTION_DAYS=0` the page says recording is off.
 * **Attack lab** and **Benchmark**: the newest stored result (see below). An attack run is drawn from the file `toolforge attacks run --json` writes: the counts, then one row per attack with its verdict, its evidence and its checks. Only `contained` is green; `breached` is red, and `inconclusive` and `skipped` stay amber, because an attack that could not be judged is not a defence that held.
 * **Live**: new ledger events and finished calls as they happen.
 
@@ -98,6 +102,7 @@ All under `/api`; the token rule above applies.
 | `GET /ledger/{name}/{version}/verify?limit=&offset=` | hash-chain check of one page of ledger files |
 | `GET /approvals?status=` and `GET /approvals/{id}` | requests, with the permission diff |
 | `GET /sessions?state=open\|all` | sessions |
+| `GET /wanted?min_count=&limit=` | unmet `forge_find` searches, most asked first, with the build command (P30) |
 | `GET /attacks`, `GET /bench` | stored results |
 | `GET /events?replay=&max_events=` | server-sent events: `ready`, then `ledger` and `call` events |
 

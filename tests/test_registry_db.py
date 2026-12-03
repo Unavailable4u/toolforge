@@ -27,6 +27,7 @@ TABLES = {
     "problem_reports",
     "repairs",
     "sessions",
+    "demand",
 }
 
 

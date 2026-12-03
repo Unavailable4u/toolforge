@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     session_ttl_s: int = Field(900, ge=1)
     session_max_s: int = Field(3600, ge=1)
     max_sessions: int = Field(4, ge=1, le=64)
+    # Demand signals (P30, docs/registry.md): `forge_find` searches that found nothing usable are kept for the operator for this many days
+    # (0 keeps nothing and records nothing), and at most this many distinct needs are kept (the stalest and rarest go first).
+    demand_retention_days: int = Field(90, ge=0, le=3650)
+    demand_max_rows: int = Field(2000, ge=1, le=100_000)
 
     # Declarative tool chains (S02, optional, docs/CHAINS.md): off by default. A chain runs at most `chain_max_steps` verified, network-free,
     # secret-free tools in order (the hard ceiling is 8, `services.chain.HARD_MAX_STEPS`), and no step may start after `chain_total_seconds`.

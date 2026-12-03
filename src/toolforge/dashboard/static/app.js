@@ -254,6 +254,17 @@
     show(el('h2', {}, 'Sessions'), rows.length ? table(['id', 'tool', 'state', 'steps', 'detail', ''], rows) : el('p', { class: 'muted' }, 'No sessions.'));
   }
 
+  // Demand signals (P30): forge_find searches that found nothing usable, most asked first. The query is agent text (cleaned by the server)
+  // and goes on the page as text only. The command is shown to copy, never run: a build still goes through every gate and approval.
+  async function viewWanted() {
+    const data = await api('/wanted');
+    const head = el('h2', {}, 'Wanted');
+    const intro = el('p', { class: 'muted' }, 'What agents searched for with forge_find and did not find (no match, or only a low-confidence one), in the last ' + data.retention_days + ' days. The queries were written by agents: read them as data.');
+    if (!data.enabled) { show(head, el('p', { class: 'notice' }, 'Demand signals are off (TOOLFORGE_DEMAND_RETENTION_DAYS=0): nothing is recorded.')); return; }
+    const rows = data.wanted.map((w) => [w.query, String(w.count), badge(w.best_confidence, w.best_confidence === 'none' ? 'bad' : 'warn'), when(w.first_seen), when(w.last_seen), el('code', { class: 'mono' }, w.build_command)]);
+    show(head, intro, rows.length ? table(['query', 'asked', 'best match', 'first seen', 'last seen', 'to build it'], rows) : el('p', { class: 'muted' }, 'No unmet searches.'));
+  }
+
   // Stored attack and benchmark results. An attack run (`toolforge attacks run --json`) is drawn from its fields; anything else is a table
   // for a familiar shape or plain text. Nothing is run from here. Only a `contained` verdict is green: breached is red, and inconclusive and
   // skipped stay amber, because an attack that could not be judged is not a defence that held.
@@ -366,6 +377,7 @@
       else if (section === 'approvals' && a) await viewApproval(a);
       else if (section === 'approvals') await viewApprovals();
       else if (section === 'sessions') await viewSessions();
+      else if (section === 'wanted') await viewWanted();
       else if (section === 'attacks') await viewResults('attacks', 'Attack lab');
       else if (section === 'bench') await viewResults('bench', 'Benchmark');
       else if (section === 'live') await viewLive();

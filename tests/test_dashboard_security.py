@@ -51,7 +51,15 @@ def test_the_api_needs_the_token_when_one_is_set_and_the_page_does_not(tmp_path,
     assert (
         client.get("/static/app.js").status_code == 200 and client.get("/static/style.css").status_code == 200
     )
-    for path in ("/api/meta", "/api/tools", "/api/approvals", "/api/sessions", "/api/events", "/api/attacks"):
+    for path in (
+        "/api/meta",
+        "/api/tools",
+        "/api/approvals",
+        "/api/sessions",
+        "/api/events",
+        "/api/attacks",
+        "/api/wanted",
+    ):
         res = client.get(path)
         assert res.status_code == 401 and res.headers["www-authenticate"] == "Bearer", path
     assert client.get("/api/meta", headers=auth("wrong")).status_code == 401

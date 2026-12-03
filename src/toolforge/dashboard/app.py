@@ -316,6 +316,12 @@ def build_dashboard(
     def sessions(state: Literal["open", "all"] = "open", limit: int | None = None) -> dict[str, Any]:
         return views.sessions_list(reg, state=state, limit=limit)
 
+    @read.get("/wanted")
+    def wanted(
+        min_count: int | None = Query(default=None, ge=1), limit: int | None = Query(default=None, ge=1)
+    ) -> dict[str, Any]:
+        return views.wanted_list(settings, reg, min_count=min_count, limit=limit)
+
     @read.get("/attacks")
     def attacks(name: str | None = Query(default=None, max_length=200)) -> dict[str, Any]:
         return results.stored_results(runs, "attacks", name)

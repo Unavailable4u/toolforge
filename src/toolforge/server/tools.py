@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import logging
 import re
 import sys
 import threading
@@ -35,11 +36,14 @@ from toolforge.server import budget, fences, runtime_info, signature
 from toolforge.services import approvals
 from toolforge.services.builder import Builder, BuildResult
 from toolforge.services.chain import ChainResult, ChainRunner
+from toolforge.services.demand import DemandRecorder
 from toolforge.services.forge import Forge
 from toolforge.services.repair import Repairer, RepairResult
 from toolforge.services.runner import MAX_FILES, MAX_FILES_BYTES, ToolRunner
 from toolforge.verify import secretscan
 from toolforge.verify.pipeline import GateReport, ProgressFn, VerificationReport, report_from_registry
+
+log = logging.getLogger(__name__)
 
 SUBMITTER = "agent"
 MAX_FIND_RESULTS = 20
@@ -278,6 +282,8 @@ OPERATOR_ONLY: tuple[str, ...] = (
     "init_keys",
     "trust_key",
     "untrust_key",
+    # P30 (demand signals): what agents searched for is one agent's text; only the operator may read it back.
+    "list_wanted",
 )
 
 STATUS_NEXT_STEP: dict[str, str] = {
@@ -425,8 +431,11 @@ class ToolService:
         builder: Builder | None = None,
         repairer: Repairer | None = None,
         chains: ChainRunner | None = None,
+        demand: DemandRecorder | None = None,
     ) -> None:
         self._ledger_factory = ledger_factory
+        # Counts forge_find misses for the operator (P30). It writes only; nothing in this package reads the table back.
+        self._demand = demand if demand is not None else DemandRecorder(registry.db, settings)
         self._chains = chains
         self._builder = builder
         self._repairer = repairer
@@ -511,7 +520,15 @@ class ToolService:
             response["hint"] = (
                 "no confident match: the best one covers little of what you asked. Build one with forge_build, or write one and send it with forge_submit"
             )
+        self._record_demand(text, results)
         return response
+
+    def _record_demand(self, query: str, results: list[dict[str, Any]]) -> None:
+        """Count a miss for the operator (P30). The reply above is already built and nothing that happens here may change it."""
+        try:
+            self._demand.record(query, results)
+        except Exception:  # the recorder swallows its own errors; this guards a stand-in that does not
+            log.warning("could not record a forge_find miss", exc_info=True)
 
     # -- forge_describe and forge_status -------------------------------------------------------------------------------------
 

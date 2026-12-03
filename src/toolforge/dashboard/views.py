@@ -26,7 +26,7 @@ from toolforge.registry import CallRow, Registry, lifecycle
 from toolforge.registry.db import VersionRecord
 from toolforge.report import blast_radius
 from toolforge.server.fences import clean_json, clean_text, description_flags
-from toolforge.services import approvals, operator_actions
+from toolforge.services import approvals, demand, operator_actions
 from toolforge.textsafety import sanitize
 from toolforge.verify.pipeline import GATE_INFO, report_from_registry
 
@@ -416,6 +416,29 @@ def sessions_list(registry: Registry, *, state: str = "open", limit: Any = None)
     return {"sessions": [session_view(r, now) for r in rows]}
 
 
+# --- demand signals (P30) ----------------------------------------------------------------------------------------------
+
+
+def wanted_list(
+    settings: Settings, registry: Registry, *, min_count: Any = None, limit: Any = None
+) -> dict[str, Any]:
+    """The needs agents searched for and did not find, most asked first. The queries are agent text, cleaned twice (when stored, and in
+    `list_wanted`); the build command is shell-quoted. Nothing is built from here."""
+    n, _ = page_args(limit, 0, default=100, cap=demand.MAX_LIST)
+    try:
+        least = max(1, int(min_count)) if min_count is not None else 1
+    except (TypeError, ValueError):
+        least = 1
+    rows = demand.list_wanted(registry.db, settings, min_count=least, limit=n)
+    return {
+        "enabled": settings.demand_retention_days > 0,
+        "retention_days": settings.demand_retention_days,
+        "max_rows": settings.demand_max_rows,
+        "min_count": least,
+        "wanted": [row.as_dict() for row in rows],
+    }
+
+
 # --- stored attack and benchmark results are read in results.py --------------------------------------------------------
 
 __all__ = [
@@ -434,4 +457,5 @@ __all__ = [
     "tool_detail",
     "tool_list",
     "version_detail",
+    "wanted_list",
 ]
