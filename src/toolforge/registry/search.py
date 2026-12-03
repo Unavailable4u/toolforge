@@ -313,7 +313,7 @@ def _candidates_fts(db: Database, tokens: list[str], pool: int) -> list[tuple[Ve
     """The best `pool` active matches by bm25, each with a relevance (higher is better)."""
     weights = ", ".join(str(w) for w in BM25_WEIGHTS)
     rows = db.query(
-        f"SELECT v.*, bm25(tool_search, {weights}) AS rank FROM tool_search "
+        f"SELECT v.*, bm25(tool_search, {weights}) AS rank FROM tool_search "  # noqa: S608 (only BM25_WEIGHTS, a constant tuple of numbers, is interpolated)
         "JOIN versions v ON v.id = tool_search.rowid "
         "WHERE tool_search MATCH ? AND v.status = 'active' ORDER BY rank, v.name LIMIT ?",
         (fts_expression(tokens), pool),

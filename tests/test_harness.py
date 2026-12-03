@@ -88,7 +88,7 @@ def run_harness(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     clean_env = {"PATH": os.environ.get("PATH", ""), **(env or {})}
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603 (fixed argument list in a test, no shell)
         [sys.executable, str(tf / "harness.py"), NONCE],
         capture_output=True,
         timeout=60,

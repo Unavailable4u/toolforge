@@ -161,7 +161,7 @@ def test_the_token_is_not_in_the_startup_line_or_the_settings_display(token_list
 # --- Refusing to start -------------------------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20", "tools.example.com"])
+@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.20", "tools.example.com"])  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
 def test_a_non_loopback_host_without_a_token_does_not_start(tmp_path: Path, host: str) -> None:
     environment = make_env(tmp_path, server_host=host)
     try:
@@ -172,7 +172,7 @@ def test_a_non_loopback_host_without_a_token_does_not_start(tmp_path: Path, host
 
 
 def test_a_blank_token_does_not_count(tmp_path: Path) -> None:
-    environment = make_env(tmp_path, server_host="0.0.0.0", server_token="   ")
+    environment = make_env(tmp_path, server_host="0.0.0.0", server_token="   ")  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
     try:
         with pytest.raises(ConfigError):
             build_http_app(environment.app)
@@ -181,7 +181,7 @@ def test_a_blank_token_does_not_count(tmp_path: Path) -> None:
 
 
 def test_a_non_loopback_host_with_a_token_builds(tmp_path: Path) -> None:
-    environment = make_env(tmp_path, server_host="0.0.0.0", server_token=TOKEN)
+    environment = make_env(tmp_path, server_host="0.0.0.0", server_token=TOKEN)  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
     try:
         assert build_http_app(environment.app)
     finally:
@@ -191,7 +191,7 @@ def test_a_non_loopback_host_with_a_token_builds(tmp_path: Path) -> None:
 def test_the_serve_command_refuses_before_it_listens(
     tmp_home: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert main(["serve", "--transport", "http", "--host", "0.0.0.0", "--port", str(free_port())]) == 1
+    assert main(["serve", "--transport", "http", "--host", "0.0.0.0", "--port", str(free_port())]) == 1  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
     err = capsys.readouterr().err
     assert "TOOLFORGE_SERVER_TOKEN" in err and "not a loopback address" in err
 

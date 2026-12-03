@@ -60,8 +60,8 @@ def test_the_libraries_in_the_image_are_exactly_the_pinned_ones(built: str) -> N
 
 def test_every_library_imports_with_no_network(built: str) -> None:
     script = "import " + ", ".join(MODULES.split()) + "; print('imports ok')"
-    done = subprocess.run(
-        ["docker", "run", "--rm", "--network", "none", built, "python", "-c", script],
+    done = subprocess.run(  # noqa: S603 (fixed argument list in a test, no shell)
+        ["docker", "run", "--rm", "--network", "none", built, "python", "-c", script],  # noqa: S607 (the developer's own tool, found on PATH)
         capture_output=True,
         text=True,
         timeout=120,

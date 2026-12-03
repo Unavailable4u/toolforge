@@ -683,7 +683,7 @@ def _report_bytes(settings: Settings, record: VersionRecord, ledger_path: Path) 
             settings, record.name, record.version, verification_path=ledger_path, store=False
         )
         body = json.dumps(document, indent=2, sort_keys=True, ensure_ascii=True).encode("utf-8")
-    except Exception:
+    except Exception:  # noqa: BLE001 (fail closed: a report that cannot be built stops the export)
         raise ProvenanceError(
             f"the Blast Radius report of {record.label} could not be built",
             code="report_unavailable",

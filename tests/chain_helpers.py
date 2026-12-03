@@ -94,7 +94,7 @@ class ChainRig:
 
     # -- making tools -----------------------------------------------------------------------------------------------------------
 
-    def _package(self, name: str, version: str, **manifest: Any):  # noqa: ANN202
+    def _package(self, name: str, version: str, **manifest: Any):
         manifest.setdefault("input_schema", LOOSE_SCHEMA)
         manifest.setdefault("output_schema", None)
         manifest.setdefault("examples", [{"input": {"text": "hi"}}])

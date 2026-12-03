@@ -158,7 +158,7 @@ def open_session(
             ),
         )
     row = get(db, public_id)
-    assert row is not None
+    assert row is not None  # noqa: S101 (type narrowing: the row was inserted just above)
     return row
 
 
@@ -171,14 +171,14 @@ def list_sessions(db: Database, *, state: str | None = None, limit: int = 100) -
     if state is not None and state not in STATES:
         raise RegistryError(f"unknown session state {state!r}", code="invalid_state")
     sql = (
-        "SELECT * FROM sessions" + (" WHERE state = ?" if state else "") + " ORDER BY opened_at DESC LIMIT ?"
+        "SELECT * FROM sessions" + (" WHERE state = ?" if state else "") + " ORDER BY opened_at DESC LIMIT ?"  # noqa: S608 (only constant SQL fragments are concatenated; values are ? parameters)
     )
     params = (state, limit) if state else (limit,)
     return [_row(r) for r in db.query(sql, params)]
 
 
 def count_open(db: Database, *, owner: str | None = None) -> int:
-    sql = "SELECT COUNT(*) AS n FROM sessions WHERE state = 'open'" + (" AND owner = ?" if owner else "")
+    sql = "SELECT COUNT(*) AS n FROM sessions WHERE state = 'open'" + (" AND owner = ?" if owner else "")  # noqa: S608 (only constant SQL fragments are concatenated; values are ? parameters)
     found = db.query_one(sql, (owner,) if owner else ())
     return int(found["n"]) if found else 0
 

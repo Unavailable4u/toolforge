@@ -214,7 +214,7 @@ class _FailingSnapshot:
         raise _SnapshotError(self.message)
 
 
-def _handle(message: str):  # noqa: ANN202
+def _handle(message: str):
     from types import SimpleNamespace
 
     from toolforge.sandbox.minilocker_runner import MiniLockerHandle

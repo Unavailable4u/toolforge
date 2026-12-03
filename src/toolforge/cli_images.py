@@ -46,14 +46,14 @@ def build_command(tag: str, context: Path, *, no_cache: bool = False) -> list[st
 
 
 def _run(argv: list[str]) -> int:
-    return subprocess.run(argv, check=False).returncode
+    return subprocess.run(argv, check=False).returncode  # noqa: S603 (argument list built by ToolForge, no shell)
 
 
 def _inspect(tag: str) -> str | None:
     """The image id Docker reports for `tag` (`sha256:...`), or None when it cannot be read."""
     try:
-        done = subprocess.run(
-            ["docker", "image", "inspect", "--format", "{{.Id}}", tag],
+        done = subprocess.run(  # noqa: S603 (fixed docker arguments and the operator's image tag, no shell)
+            ["docker", "image", "inspect", "--format", "{{.Id}}", tag],  # noqa: S607 (the operator's own docker, found on PATH)
             check=False,
             capture_output=True,
             text=True,

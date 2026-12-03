@@ -26,6 +26,7 @@ from typing import Any
 
 from toolforge import schemacheck
 from toolforge.adapters import browser_fixture, browser_plan
+from toolforge.errors import ValidationError as PackageInvalid
 from toolforge.verify import schemagen
 from toolforge.verify.pipeline import GateContext, GateResult, clip, failed, passed, skipped
 
@@ -54,7 +55,7 @@ def is_plan(ctx: GateContext) -> bool:
     """True for a package of kind `browser_plan`. False for one whose manifest cannot be read (the code gates report that)."""
     try:
         return ctx.package.manifest.kind == browser_plan.PLAN_KIND
-    except Exception:
+    except PackageInvalid:
         return False
 
 

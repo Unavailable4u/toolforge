@@ -56,7 +56,7 @@ class LocalHandle:
 
     def run(self, argv: list[str], timeout_s: int, max_out: int) -> RunOutput:
         assert argv[:2] == ["python", "/workspace/.tf/harness.py"], argv
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603 (fixed argument list in a test, no shell)
             [sys.executable, str(self._real(argv[1])), argv[2]],
             capture_output=True,
             timeout=timeout_s,

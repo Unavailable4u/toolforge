@@ -33,6 +33,7 @@ from demo import hostile, recording
 from demo.operator_script import DemoOperator
 from demo.replay import ReplayError, ReplayModel, TaskRef, TurnRecorder, load_transcripts
 from toolforge import __version__
+from toolforge.errors import ToolForgeError
 from toolforge.textsafety import sanitize
 
 ROOT = (
@@ -358,9 +359,7 @@ def show_attack(settings: Any, screen: Screen) -> None:
             return
     try:
         document = blast_radius.generate(settings, shown.name, shown.version, store=False)
-    except (
-        Exception
-    ) as exc:  # a version that never ran has no report to build: say so rather than skip the line
+    except (ToolForgeError, OSError, ValueError) as exc:  # a version that never ran may have no report
         document = blast_radius.missing_summary(f"no report could be built ({type(exc).__name__})")
         document.update({"tool": shown.name, "version": shown.version})
     screen.line("")

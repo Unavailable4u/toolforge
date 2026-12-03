@@ -214,7 +214,7 @@ def problem_reports(
         params.append(name)
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = db.query(
-        "SELECT p.*, v.name AS name, v.version AS version FROM problem_reports p JOIN versions v ON v.id = p.version_id"
+        "SELECT p.*, v.name AS name, v.version AS version FROM problem_reports p JOIN versions v ON v.id = p.version_id"  # noqa: S608 (`where` joins constant clauses; every value is a ? parameter)
         f"{where} ORDER BY p.id DESC LIMIT ?",
         (*params, max(1, min(int(limit), 500))),
     )

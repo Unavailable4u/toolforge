@@ -45,7 +45,7 @@ def evaluate(request: Sequence[Mapping[str, Any]]) -> list[list[str | None]]:
         results: list[str | None] = []
         try:
             validator = Draft202012Validator(check["schema"])
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 (fail closed: a hostile schema that breaks the validator is reported as unusable)
             reply.append([f"the schema could not be used ({type(exc).__name__})"] * len(check["instances"]))
             continue
         for instance in check["instances"]:
@@ -54,7 +54,7 @@ def evaluate(request: Sequence[Mapping[str, Any]]) -> list[list[str | None]]:
             except RecursionError:
                 results.append("the schema refers to itself without end")
                 continue
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 (fail closed: a hostile instance that breaks the validator does not pass)
                 results.append(f"could not be evaluated ({type(exc).__name__})")
                 continue
             results.append(None if error is None else _describe(error))
@@ -81,7 +81,7 @@ def check_instances(
     # The child is our own program, but it still gets no TOOLFORGE_* variables, so no key can reach it.
     env = {name: value for name, value in os.environ.items() if not name.startswith("TOOLFORGE_")}
     try:
-        done = subprocess.run(
+        done = subprocess.run(  # noqa: S603 (runs this same file with this interpreter, no shell)
             [sys.executable, "-I", os.path.abspath(__file__)],
             input=json.dumps(request),
             capture_output=True,

@@ -41,7 +41,7 @@ def request(
 ) -> tuple[int, bytes]:
     """One HTTP request; the status and body, with an HTTP error status returned rather than raised."""
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+    req = urllib.request.Request(url, data=data, method=method, headers=headers or {})  # noqa: S310 (the address is the operator's own, http only)
     try:
         with urllib.request.urlopen(req, timeout=10) as reply:  # noqa: S310 (the address is the operator's own, http only)
             return reply.status, reply.read()

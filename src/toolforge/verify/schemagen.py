@@ -417,7 +417,7 @@ def generate(
     """
     if count <= 0 or not isinstance(schema, Mapping):
         return []
-    rng = random.Random(str(seed))
+    rng = random.Random(str(seed))  # noqa: S311 (seeded, reproducible fuzz inputs, not security)
     generator = _Generator(schema, rng)
     structural = generator.boundary_inputs()
     mutated = generator.mutated_examples(examples)

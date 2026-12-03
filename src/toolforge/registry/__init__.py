@@ -205,7 +205,7 @@ class Registry:
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         return [
             row_to_version(r)
-            for r in self.db.query(f"SELECT * FROM versions{where} ORDER BY name, id", params)
+            for r in self.db.query(f"SELECT * FROM versions{where} ORDER BY name, id", params)  # noqa: S608 (`where` joins constant clauses; every value is a ? parameter)
         ]
 
     def active_version(self, name: str) -> VersionRecord | None:

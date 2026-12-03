@@ -357,7 +357,7 @@ def _validate_with_repository(directory: Path) -> bool:
     added = [str(ROOT), str(ROOT / "src")]
     sys.path[:0] = added
     try:
-        from demo import recording  # noqa: PLC0415
+        from demo import recording
 
         problems = list(recording.validate(directory))
     except ImportError:

@@ -110,7 +110,7 @@ def run_mode(
     timeout: int = 120,
 ) -> dict[str, Any]:
     workspace = workspace_with(tmp_path, tests, request)
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603 (fixed argument list in a test, no shell)
         [sys.executable, str(workspace / ".tf" / "harness.py"), NONCE, *flags],
         capture_output=True,
         timeout=timeout,
@@ -405,7 +405,7 @@ def test_memory_is_not_shared_between_items(tmp_path: Path) -> None:
 
 def test_processes_a_call_started_do_not_outlive_it(tmp_path: Path) -> None:
     def alive() -> bool:
-        listing = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True, check=False).stdout
+        listing = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True, check=False).stdout  # noqa: S607 (the developer's own tool, found on PATH)
         return any(line.strip() == "sleep 37" for line in listing.splitlines())
 
     assert not alive()
@@ -434,7 +434,7 @@ def harness_batch_cap() -> int:
 
 def test_the_envelope_is_one_line_with_only_its_own_markers(tmp_path: Path) -> None:
     workspace = workspace_with(tmp_path, None, {"items": [{"args": {"mode": "ok"}}]})
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603 (fixed argument list in a test, no shell)
         [sys.executable, str(workspace / ".tf" / "harness.py"), NONCE, "--batch"],
         capture_output=True,
         env={"PATH": os.environ.get("PATH", "")},

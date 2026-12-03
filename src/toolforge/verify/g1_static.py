@@ -15,12 +15,14 @@ feeds it random garbage). The matched text of a secret is never copied anywhere:
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import re
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 from toolforge import textsafety
+from toolforge.errors import ValidationError as PackageInvalid
 from toolforge.models.package import ToolPackage
 from toolforge.verify import secretscan
 from toolforge.verify.pipeline import GateContext, GateResult, clip, failed, passed
@@ -292,7 +294,7 @@ def _prose(package: ToolPackage) -> dict[str, str]:
 def _manifest_text(package: ToolPackage) -> str | None:
     try:
         return json.dumps(package.manifest.model_dump(mode="json"), indent=1, ensure_ascii=False)
-    except Exception:
+    except (PackageInvalid, TypeError, ValueError, RecursionError):
         return None
 
 
@@ -306,10 +308,8 @@ def analyse(package: ToolPackage, settings: Any) -> tuple[list[Finding], list[st
     warnings = [clip(f"[{w.code}] {w.path}: {w.message}", 300) for w in report.warnings]
     findings: list[Finding] = []
     network_allowed = False
-    try:
+    with contextlib.suppress(PackageInvalid):  # an unreadable manifest approves no network
         network_allowed = bool(package.manifest.permissions.network)
-    except Exception:
-        pass
     python_files = 0
     for path in sorted(package.files):
         text = package.files[path]
@@ -363,7 +363,7 @@ class StaticGate:
     def run(self, ctx: GateContext) -> GateResult:
         try:
             return self._run(ctx)
-        except Exception as exc:  # hostile input must never take the pipeline down
+        except Exception as exc:  # noqa: BLE001 (fail closed: hostile input fails the gate)
             return failed(
                 f"G1 could not read the package safely ({type(exc).__name__})",
                 ["check the package with `toolforge validate <dir>` and remove anything unusual"],

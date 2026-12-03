@@ -271,7 +271,7 @@ class MiniLockerHandle(ContextHandle):
             return
         try:
             events = self._manager.events_for(self._box.ip, self._t0)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 (sandbox boundary: unobserved egress is recorded as such)
             if not self._egress_unobserved_logged:
                 self._egress_unobserved_logged = True
                 self._log("forge", "forge.egress.unobserved", {"reason": type(exc).__name__})
@@ -359,14 +359,14 @@ class MiniLockerHandle(ContextHandle):
             self._watch.audit(self._box, "code", self._log)
             audits = [e for e in self._ledger.events[before:] if e.get("type") == "sandbox.audit"]
             measured = dict(audits[-1].get("payload") or {}) if audits else {}
-        except BaseException as exc:
+        except BaseException as exc:  # noqa: BLE001 (sandbox boundary: kept and raised after the container is destroyed)
             error = exc
         destroyed, destroy_error = self._destroy()
         self._release()
         if destroyed:
             try:
                 self._log("sandbox", "sandbox.destroyed", self._destroyed_payload())
-            except BaseException as exc:
+            except BaseException as exc:  # noqa: BLE001 (sandbox boundary: kept and raised after the container is destroyed)
                 error = error or exc
         else:
             error = error or destroy_error
@@ -394,7 +394,7 @@ class MiniLockerHandle(ContextHandle):
         try:
             self._box.destroy()
             return True, None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 (sandbox boundary: a removal failure is returned as a SandboxError)
             if type(exc).__name__ == "NotFound":  # docker.errors.NotFound: the container is already gone
                 return True, None
             return False, SandboxError(
@@ -474,12 +474,12 @@ class MiniLockerRunner:
                 try:
                     box.destroy()
                     destroyed = True
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 (sandbox boundary: the original error is the one to report)
                     destroyed = type(exc).__name__ == "NotFound"
                 if destroyed and handle is not None:
                     try:
                         handle._log("sandbox", "sandbox.destroyed", {"name": handle.name, "reason": reason})
-                    except Exception:
+                    except Exception:  # noqa: BLE001, S110 (sandbox boundary: the original error is the one to report)
                         pass  # the original error is the one to report
             if manager is not None:
                 self.pool.release()

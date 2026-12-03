@@ -658,7 +658,7 @@ class Builder:
             return None
 
     def _loop(self, run: _Run, on_progress: ProgressNote | None) -> BuildResult:
-        assert self._client is not None
+        assert self._client is not None  # noqa: S101 (type narrowing: build() refused a missing client)
         settings = self._settings
         request = run.request
         client = self._client
@@ -889,7 +889,7 @@ class Builder:
             next_action = f"run it: forge_run with name {tool!r} (or `toolforge run {tool}`)"
             reuse = {"tool": tool, "version": version, "confidence": "high"}
         elif reason == VERIFIED:
-            assert run.report is not None
+            assert run.report is not None  # noqa: S101 (type narrowing: a verified build always has a report)
             summary = f"built {label}: {status}"
             next_action = run.report.next_action
         else:

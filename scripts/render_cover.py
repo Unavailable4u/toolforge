@@ -44,7 +44,7 @@ def render(svg: Path, out: Path) -> str | None:
         if shutil.which(name) is None:
             continue
         try:
-            done = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)
+            done = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)  # noqa: S603 (fixed converter commands, no shell; found with shutil.which)
         except (OSError, subprocess.TimeoutExpired):
             continue
         if done.returncode == 0 and out.is_file() and out.stat().st_size > 0:
@@ -55,7 +55,7 @@ def render(svg: Path, out: Path) -> str | None:
 
         cairosvg.svg2png(url=str(svg), write_to=str(out), output_width=WIDTH, output_height=HEIGHT)
         return "cairosvg" if out.is_file() and out.stat().st_size > 0 else None
-    except Exception:  # not installed, or a library it needs is missing
+    except Exception:  # noqa: BLE001 (optional third-party renderer: any failure falls back to the next converter)
         return None
 
 

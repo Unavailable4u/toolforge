@@ -182,7 +182,7 @@ def _validate_recording(directory: Path) -> list[str]:
     """Problems found by the repository's own check, or none when it cannot be imported (this script has no dependency of its own)."""
     sys.path.insert(0, str(ROOT))
     try:
-        from demo import recording  # noqa: PLC0415
+        from demo import recording
 
         return list(recording.validate(directory))
     except ImportError:

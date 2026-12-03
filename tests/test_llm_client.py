@@ -80,7 +80,7 @@ def make(*answers: Any, clock: Clock | None = None, **options: Any) -> tuple[LLM
         transport=wire,
         clock=clock,
         sleep=clock.sleep,
-        rng=random.Random(1),
+        rng=random.Random(1),  # noqa: S311 (seeded test data, not security)
         wall_time=lambda: 5000.0,
         **options,
     )

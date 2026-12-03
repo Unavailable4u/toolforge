@@ -75,7 +75,7 @@ def _remove_container(settings: Any, name: str | None) -> bool:
         client = env.client()
         try:
             client.containers.get(name).remove(force=True)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 (sandbox boundary: any Docker failure means the container was not removed)
             if type(exc).__name__ != "NotFound":
                 return False
         return True

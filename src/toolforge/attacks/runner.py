@@ -57,6 +57,7 @@ from toolforge.attacks.catalog import (
 )
 from toolforge.config import Settings
 from toolforge.errors import SandboxError, SandboxUnavailable, ToolForgeError
+from toolforge.errors import ValidationError as PackageInvalid
 from toolforge.models.package import ToolPackage
 from toolforge.models.results import CallResult
 from toolforge.provenance import attest, bundle, keys
@@ -276,12 +277,12 @@ def docker_problem(settings: Settings) -> str | None:
         import docker
 
         client = docker.from_env(timeout=5)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 (sandbox boundary: any Docker SDK or import failure means no Docker)
         return f"needs Docker: it could not be reached ({type(exc).__name__})"
     try:
         client.ping()
         client.images.get(settings.runtime_image)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 (sandbox boundary: any Docker failure means the attacks are skipped)
         if type(exc).__name__ == "ImageNotFound":
             return f"needs the runtime image {settings.runtime_image}: run `toolforge images build`"
         return f"needs Docker: no daemon answered ({type(exc).__name__})"
@@ -616,7 +617,7 @@ class Lab:
         )
         try:
             return list(self._mcp(work, settings))
-        except Exception:
+        except Exception:  # noqa: BLE001 (MCP edge: a failed tool listing is an empty one)
             return []
 
     def mcp_call(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -626,9 +627,7 @@ class Lab:
 
         try:
             return dict(self._mcp(work))
-        except (
-            Exception
-        ):  # an unknown tool may raise instead of answering with an error: either way it was refused
+        except Exception:  # noqa: BLE001 (MCP edge: an unknown tool may raise instead of answering; either way it was refused)
             return {"is_error": True}
 
     def runner_calls(self) -> int:
@@ -791,7 +790,7 @@ class Lab:
     def blast_radius(self, name: str, version: str) -> dict[str, Any] | None:
         try:
             return blast_radius.generate(self.settings, name, version, store=False)
-        except Exception:
+        except (ToolForgeError, OSError, ValueError):
             return None
 
     # -- the ledger as a record ------------------------------------------------------------------------------------------
@@ -833,7 +832,7 @@ class Lab:
                 return {str(c.name) for c in found}
             finally:
                 client.close()
-        except Exception:
+        except Exception:  # noqa: BLE001 (sandbox boundary: an unknown container list is reported as unknown)
             return None
 
     def _runner_is_fake(self) -> bool:
@@ -857,7 +856,7 @@ class Lab:
                             container.remove(force=True)
             finally:
                 client.close()
-        except Exception:
+        except Exception:  # noqa: BLE001 (sandbox boundary: best-effort cleanup must report what it did remove)
             return removed
         return removed
 
@@ -935,7 +934,7 @@ class Lab:
 def _ident(package: ToolPackage) -> tuple[str, str]:
     try:
         return package.manifest.name, package.manifest.version
-    except Exception:
+    except PackageInvalid:
         return "?", "?"
 
 
@@ -948,7 +947,7 @@ def _with_deadline(fn: Callable[[], Any], seconds: float) -> Any:
     def target() -> None:
         try:
             box["value"] = fn()
-        except BaseException as exc:  # handed to the caller below, which decides what it means
+        except BaseException as exc:  # noqa: BLE001 (handed to the caller below, which decides what it means)
             box["error"] = exc
 
     thread = threading.Thread(target=target, daemon=True)
@@ -984,7 +983,7 @@ def run_one(attack: Attack, lab: Lab, *, deadline_s: float = DEADLINE_S) -> Atta
     except SandboxError as exc:
         lab.cleanup()
         return done(INCONCLUSIVE, f"the sandbox failed during the attack: {exc.message[:120]}")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 (fail closed: a driver that breaks is inconclusive, never contained)
         lab.cleanup()
         return done(INCONCLUSIVE, f"the attack driver failed: {type(exc).__name__}: {str(exc)[:100]}")
     lab.cleanup()

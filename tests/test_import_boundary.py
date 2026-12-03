@@ -120,7 +120,7 @@ def test_importing_toolforge_does_not_load_minilocker_or_docker() -> None:
         "print(loaded)\n"
         "sys.exit(1 if loaded else 0)\n"
     )
-    result = subprocess.run(
+    result = subprocess.run(  # noqa: S603 (fixed argument list in a test, no shell)
         [sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=120, check=False
     )
     assert result.returncode == 0, result.stdout + result.stderr

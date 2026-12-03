@@ -199,7 +199,7 @@ def _default(value: object) -> str | None:
     if isinstance(value, int):
         return str(value) if abs(value) < 10**15 else None
     if isinstance(value, float):
-        return repr(value) if value == value and abs(value) < 1e15 else None  # noqa: PLR0124  (NaN is not equal to itself)
+        return repr(value) if value == value and abs(value) < 1e15 else None  # NaN is not equal to itself
     return safe_literal(value)
 
 

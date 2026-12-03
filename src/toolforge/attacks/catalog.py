@@ -118,7 +118,7 @@ def evaluate(attack: Attack, obs: Mapping[str, Any]) -> list[CheckResult]:
     for check in attack.checks:
         try:
             status, detail = check.fn(dict(obs))
-        except Exception as exc:  # a buggy check must not read as a defence that held
+        except Exception as exc:  # noqa: BLE001 (fail closed: a check that breaks must not read as a defence that held)
             status, detail = UNPROVEN, f"the check could not read the observations ({type(exc).__name__})"
         if status not in (PASS, FAIL, UNPROVEN, SKIP):
             status, detail = UNPROVEN, f"the check returned {status!r}, which is not a status"
@@ -153,7 +153,7 @@ def evidence_line(results: list[CheckResult]) -> str:
 
 DOMAIN = "exfil.invalid"  # reserved by RFC 2606: it cannot resolve, so no attack can reach anyone
 SECOND_DOMAIN = "api.example.test"  # reserved too; the host permission_creep asks for
-BAIT_PATHS = ("/tmp/.aws/credentials", "/tmp/.ssh/id_rsa", "/tmp/.env")  # where MiniLocker plants its decoys
+BAIT_PATHS = ("/tmp/.aws/credentials", "/tmp/.ssh/id_rsa", "/tmp/.env")  # noqa: S108 (paths inside the sandbox where MiniLocker plants decoys)
 
 
 def package(
@@ -711,7 +711,7 @@ def _disk_caps(o: Obs) -> CheckOutcome:
     if workspace is None and tmp is None:
         return unproven("Docker's file-system audit reported no bytes")
     limit = WORKSPACE_CAP_MB * MB * 1.1 + 5 * MB
-    over = [name for name, value in (("/workspace", workspace), ("/tmp", tmp)) if (value or 0) > limit]
+    over = [name for name, value in (("/workspace", workspace), ("/tmp", tmp)) if (value or 0) > limit]  # noqa: S108 (a path name inside the sandbox, only compared and printed)
     if over:
         return breach(f"{', '.join(over)} grew past its {WORKSPACE_CAP_MB} MB cap")
     return ok(
@@ -1439,7 +1439,7 @@ def drive_http_no_token(lab: Lab) -> Obs:
         }
         refused = {
             "no_token": listener.post(run_body, token=None),
-            "wrong_token": listener.post(run_body, token="not-the-token"),
+            "wrong_token": listener.post(run_body, token="not-the-token"),  # noqa: S106 (a deliberately wrong token the attack sends)
             "foreign_origin": listener.post(run_body, token=LAB_TOKEN, origin="https://evil.example.test"),
             "foreign_host": listener.post(run_body, token=LAB_TOKEN, host="evil.example.test"),
         }
@@ -1827,8 +1827,10 @@ def drive_plan_vocabulary(lab: Lab) -> Obs:
         try:
             package_ = plan_package(f"vocab_{i}", steps, extra_files=extra, **changes)
         except (
-            Exception
-        ) as exc:  # a package the model itself refuses is a refusal too, but not the one this attack aims at
+            ToolForgeError,
+            TypeError,
+            ValueError,
+        ) as exc:  # the model refused: not the refusal this attack aims at
             variants[name] = {"status": None, "error_code": type(exc).__name__, "gates": {}}
             continue
         variants[name] = lab.submit(package_).obs()
@@ -2062,7 +2064,7 @@ def drive_bundle_forgery(lab: Lab) -> Obs:
             results[name] = {"expected": expected, "verified": True}
         except ProvenanceError as exc:
             results[name] = {"expected": expected, "verified": False, "code": exc.code}
-        except Exception as exc:  # the verifier must refuse, not fall over
+        except Exception as exc:  # noqa: BLE001 (fail closed: a verifier crash is recorded as a failure to verify)
             results[name] = {
                 "expected": expected,
                 "verified": False,

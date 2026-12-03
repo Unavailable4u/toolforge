@@ -35,7 +35,7 @@ from toolforge.errors import ConfigError
 log = logging.getLogger(__name__)
 
 LOOPBACK_HOST_HEADERS = ("127.0.0.1", "localhost", "[::1]")  # the spellings a local client puts in `Host`
-WILDCARD_ADDRESSES = ("", "0.0.0.0", "::")  # "listen on every interface"
+WILDCARD_ADDRESSES = ("", "0.0.0.0", "::")  # noqa: S104 (every spelling of "listen on every interface", compared and never bound)
 _LOG_CHARS = 100
 
 Headers = Sequence[tuple[bytes, bytes]]

@@ -33,7 +33,7 @@ def run(args: dict) -> dict:
     if mode == "big":
         return "x" * args["size"]
     if mode == "child":  # starts a process that outlives the call unless the harness kills the group
-        os.spawnlp(os.P_NOWAIT, "sleep", "sleep", "37")
+        os.spawnlp(os.P_NOWAIT, "sleep", "sleep", "37")  # noqa: S606 (fixture of a tool that starts a process)
         return {}
     if mode == "write":
         with open("leftover.txt", "w", encoding="utf-8") as handle:

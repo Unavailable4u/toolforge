@@ -127,7 +127,7 @@ def tools(size: int, seed: int) -> list[SyntheticTool]:
     """The `size` tools for `seed`, in registration order."""
     if size < 1:
         raise ValueError("a synthetic registry needs at least one tool")
-    rng = random.Random(f"toolforge-bench:synthetic:{seed}")
+    rng = random.Random(f"toolforge-bench:synthetic:{seed}")  # noqa: S311 (seeded, reproducible benchmark data, not security)
     out = []
     for number in range(size):
         index = number % len(TEMPLATES) if number < len(TEMPLATES) else rng.randrange(len(TEMPLATES))

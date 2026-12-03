@@ -151,7 +151,7 @@ def _random_value(rng: random.Random, depth: int = 0) -> Any:
 
 
 def test_random_garbage_never_raises(make_payload: Callable[[], Payload], settings: Settings) -> None:
-    rng = random.Random(20261119)
+    rng = random.Random(20261119)  # noqa: S311 (seeded test data, not security)
     for _ in range(400):
         payload = make_payload()
         manifest = payload["manifest"]

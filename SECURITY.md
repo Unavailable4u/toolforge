@@ -4,7 +4,8 @@ This page is the threat model: what ToolForge protects, who it protects it from,
 "Guarantees" table names the test that proves it, and `tests/test_security_doc.py` fails if a named test does not exist. A test marked
 **(Docker)** needs a Docker daemon and runs under `pytest -m docker`; the others run in the ordinary suite.
 
-Read [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) with this page. Where the two differ, the stricter one is right.
+Read [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) with this page. Where the two differ, the stricter one is right. What outside reviews
+claimed, and what the code showed, is in [docs/SECURITY_REVIEWS.md](docs/SECURITY_REVIEWS.md).
 
 ## Reporting a problem
 

@@ -482,7 +482,7 @@ class Repairer:
         on_progress: ProgressNote | None,
         started: float,
     ) -> RepairResult:
-        assert self._client is not None
+        assert self._client is not None  # noqa: S101 (type narrowing: the caller refused a missing client)
         settings, client = self._settings, self._client
         system = system_prompt()
         facts = self._facts()

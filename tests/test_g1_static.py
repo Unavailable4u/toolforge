@@ -326,7 +326,7 @@ def test_a_huge_file_is_not_parsed() -> None:
 
 
 def test_garbage_never_raises() -> None:
-    rng = random.Random(1234)
+    rng = random.Random(1234)  # noqa: S311 (seeded test data, not security)
     alphabet = string.printable + "\x00‮\U0001f600"
 
     def junk(n: int) -> str:

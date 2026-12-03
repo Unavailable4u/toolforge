@@ -46,7 +46,7 @@ def _requirement_lines() -> list[tuple[str, str]]:
     return found
 
 
-def PROJECT_EXTRAS() -> dict[str, list[str]]:  # noqa: N802
+def PROJECT_EXTRAS() -> dict[str, list[str]]:
     return PYPROJECT["project"].get("optional-dependencies", {})
 
 

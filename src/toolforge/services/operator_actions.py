@@ -429,7 +429,7 @@ def _recorded_quarantines(settings: Settings, label: str) -> tuple[str, ...]:
     path = ledger_mod.version_ledger_dir(settings.home, label) / LEDGER_FILE
     try:
         events, _ = ledger_mod.read_ledger(path)
-    except Exception:  # a ledger that cannot be read must not stop a release decision from being shown
+    except (ToolForgeError, OSError, ValueError, RecursionError):  # unreadable history
         return ()
     out: list[str] = []
     for event in events:

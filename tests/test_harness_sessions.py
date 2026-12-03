@@ -61,7 +61,7 @@ def workspace(tmp_path: Path, tool: str = TOOL) -> Path:
 def invoke(ws: Path, request: dict[str, Any], *flags: str):
     base = {"entrypoint": "tool.py:run", "limits": {"timeout_s": 10, "output_kb": 16}}
     (ws / ".tf" / "in.json").write_text(json.dumps({**base, **request}), encoding="utf-8")
-    proc = subprocess.run(
+    proc = subprocess.run(  # noqa: S603 (fixed argument list in a test, no shell)
         [sys.executable, str(ws / ".tf" / "harness.py"), NONCE, *flags],
         capture_output=True,
         timeout=60,

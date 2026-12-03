@@ -79,12 +79,12 @@ def stack_factory() -> Iterator:
         stack.http.server_close()
 
 
-def test_a_guarded_stack_passes(stack_factory) -> None:  # noqa: ANN001
+def test_a_guarded_stack_passes(stack_factory) -> None:
     stack = stack_factory()
     assert smoke.check(stack.url + "/mcp", stack.url, SERVER_TOKEN, DASHBOARD_TOKEN, "0.1.0") == []
 
 
-def test_a_stack_that_answers_without_a_token_fails_on_both_listeners(stack_factory) -> None:  # noqa: ANN001
+def test_a_stack_that_answers_without_a_token_fails_on_both_listeners(stack_factory) -> None:
     stack = stack_factory(guarded=False)
     failures = smoke.check(stack.url + "/mcp", stack.url, SERVER_TOKEN, DASHBOARD_TOKEN)
     assert any("no token" in f and "MCP" in f for f in failures)
@@ -92,13 +92,13 @@ def test_a_stack_that_answers_without_a_token_fails_on_both_listeners(stack_fact
     assert any("dashboard API answered 200 with no token" in f for f in failures)
 
 
-def test_the_wrong_token_is_a_failure_not_a_pass(stack_factory) -> None:  # noqa: ANN001
+def test_the_wrong_token_is_a_failure_not_a_pass(stack_factory) -> None:
     stack = stack_factory()
     failures = smoke.check(stack.url + "/mcp", stack.url, "wrong", DASHBOARD_TOKEN)
     assert failures and "right token" in failures[0]
 
 
-def test_a_dashboard_of_another_version_is_reported(stack_factory) -> None:  # noqa: ANN001
+def test_a_dashboard_of_another_version_is_reported(stack_factory) -> None:
     stack = stack_factory(version="0.0.1")
     failures = smoke.check(stack.url + "/mcp", stack.url, SERVER_TOKEN, DASHBOARD_TOKEN, "0.1.0")
     assert failures == ["the dashboard reports version '0.0.1'; this checkout is '0.1.0'"]
@@ -122,7 +122,7 @@ def test_the_command_needs_both_tokens(
 
 def test_the_command_exits_zero_on_a_good_stack_and_never_prints_a_token(
     stack_factory,
-    capsys: pytest.CaptureFixture[str],  # noqa: ANN001
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     stack = stack_factory(version=__import__("toolforge").__version__)
     code = smoke.main(

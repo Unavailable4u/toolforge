@@ -111,7 +111,7 @@ def test_the_makefile_has_the_targets_the_docs_name() -> None:
 def compose_available() -> bool:
     if shutil.which("docker") is None:
         return False
-    return subprocess.run(["docker", "compose", "version"], capture_output=True, check=False).returncode == 0
+    return subprocess.run(["docker", "compose", "version"], capture_output=True, check=False).returncode == 0  # noqa: S607 (the developer's own tool, found on PATH)
 
 
 needs_compose = pytest.mark.skipif(
@@ -121,8 +121,8 @@ needs_compose = pytest.mark.skipif(
 
 def config(env: dict[str, str]) -> subprocess.CompletedProcess[str]:
     base = {k: v for k, v in os.environ.items() if not k.startswith("TOOLFORGE_")}
-    return subprocess.run(
-        [
+    return subprocess.run(  # noqa: S603 (fixed argument list in a test, no shell)
+        [  # noqa: S607 (the developer's own tool, found on PATH)
             "docker",
             "compose",
             "-f",

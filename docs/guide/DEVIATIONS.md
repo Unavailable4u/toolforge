@@ -382,3 +382,15 @@ Where reality differed from the guide, newest first: what the guide said, what i
 * 2026-11-28 (P19): the committed `site/data/results.json` has `attacks`, `bench` and `context` as `null`, because no result is committed to the repository; the evidence section therefore shows "Not measured yet" in a fresh checkout. `pages.yml` runs on a push to `main` touching the site, `docs/**`, `src/**`, the build scripts, README, PROGRESS.md or `.env.example` (the guide lists four paths; the others are inputs of the build).
 * 2026-11-28 (P19): the status chips are editorial: web pages are `experimental` (a plan is never fully verified, G5 is skipped, and the real-page test ran on one machine), the operator dashboard is `experimental` (little testing in a real browser), and desktop GUIs are `planned` (nothing is built).
 * 2026-11-28 (P19): `tests/test_bench_harness.py::test_safety_counts_come_from_the_runs_ledgers` failed in a checkout without the MiniLocker submodule because it builds a real `ToolforgeLedger`; it now uses the `minilocker` fixture like its siblings, so it is skipped there and passes where the submodule is present.
+* 2026-12-03 (P22): the guide's review table says every `open(` in `src` is binary. It is not: the sandbox harness opens text files, each with
+  an encoding. `docs/SECURITY_REVIEWS.md` says what is true; the verdict (`not reproduced`) stands. The table also says tools use
+  `yaml.safe_load` in the sandbox: no Python in the repository loads YAML, and a recipe tells tool authors to use `safe_load`. Archive readers
+  do not all refuse in the same way (`blob_sources` skips a member rather than refusing the blob); the page says so.
+* 2026-12-03 (P22): work item 3 asks to narrow every broad handler that does not fail closed. Handlers that end by raising swallow nothing, and
+  best-effort handlers that log the traceback after an outcome is decided must still catch everything (the guide's own pitfall). Both stay
+  broad and carry no `noqa`, because Ruff does not report them and `RUF100` rejects an unused one; `tests/test_lint_config.py` states the rule.
+  Optional third-party renderers in `scripts/` also stay broad, annotated.
+* 2026-12-03 (P22): beyond `tests/**`, `S101` is ignored for the pytest files inside `examples/toolpacks/*/tests/` and
+  `demo/fixtures/*/tests/`. `examples/toolpacks/http_json_fetch/tool.py` gained one `noqa` comment, so that pack's code hash changed.
+* 2026-12-03 (P22): `CHANGELOG.md` has the P22 notes under 0.1.0 (no tag exists and the version is unchanged; the drift test allows only release
+  headings).

@@ -414,7 +414,7 @@ class ChainRunner:
             if reason is not None:
                 problems.append(f"{who} (tool `{name}`): {reason}")
             else:
-                assert record is not None
+                assert record is not None  # noqa: S101 (type narrowing: _not_active or _ineligible explains a missing record)
                 pinned[name] = record
         if problems:
             raise ToolNotRunnable(

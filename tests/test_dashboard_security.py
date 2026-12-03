@@ -21,7 +21,7 @@ def registry(tmp_path: Path):
 
 
 def test_a_non_loopback_host_without_a_token_refuses_to_start(tmp_path, registry) -> None:
-    settings = make_settings(tmp_path, dashboard_host="0.0.0.0")
+    settings = make_settings(tmp_path, dashboard_host="0.0.0.0")  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
     with pytest.raises(ConfigError) as caught:
         build_dashboard(settings, registry=registry)
     assert "TOOLFORGE_DASHBOARD_TOKEN" in str(caught.value) and "the dashboard" in str(caught.value)
@@ -29,7 +29,7 @@ def test_a_non_loopback_host_without_a_token_refuses_to_start(tmp_path, registry
 
 
 def test_a_non_loopback_host_with_a_token_starts_and_the_token_is_never_printed(tmp_path, registry) -> None:
-    settings = make_settings(tmp_path, dashboard_host="0.0.0.0", dashboard_token=TOKEN)
+    settings = make_settings(tmp_path, dashboard_host="0.0.0.0", dashboard_token=TOKEN)  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
     build_dashboard(settings, registry=registry)
     line = describe_listener(settings)
     assert TOKEN not in line and "not loopback" in line and "bearer token required" in line
@@ -41,7 +41,7 @@ def test_the_command_refuses_a_non_loopback_host_without_a_token_before_listenin
 ) -> None:
     monkeypatch.setenv("TOOLFORGE_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("TOOLFORGE_DASHBOARD_TOKEN", raising=False)
-    code = main(["dashboard", "--host", "0.0.0.0"])
+    code = main(["dashboard", "--host", "0.0.0.0"])  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
     assert code != 0 and "TOOLFORGE_DASHBOARD_TOKEN" in capsys.readouterr().err
 
 

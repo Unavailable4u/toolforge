@@ -34,7 +34,7 @@ def docker_available() -> bool:
 
         docker.from_env(timeout=3).ping()
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 (a probe: any failure means the dependency is not available)
         return False
 
 
@@ -46,7 +46,7 @@ def browser_available() -> bool:
 
         with sync_playwright() as playwright:
             playwright.chromium.launch().close()
-    except Exception:
+    except Exception:  # noqa: BLE001 (a probe: any failure means the dependency is not available)
         return False
     return True
 
@@ -267,7 +267,7 @@ def _runtime_image_built() -> bool:
             return True
         finally:
             client.close()
-    except Exception:
+    except Exception:  # noqa: BLE001 (a probe: any failure means the dependency is not available)
         return False
 
 

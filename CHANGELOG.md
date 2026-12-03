@@ -27,6 +27,15 @@ inside a sandbox.
   dashboard, a scripted demo with a recording, a landing site and a guided tour of the recording (P15 to P20).
 * **Optional:** portable signed bundles with provenance (S01) and declarative tool chains (S02).
 
+### Added after that (P22)
+
+* Ruff's security (`S`), bugbear (`B`), blind-except (`BLE`) and unused-`noqa` (`RUF100`) rules are on. Every silenced security or
+  blind-except finding under `src/` gives its reason on the line.
+* Sixteen broad exception handlers now catch only what can occur.
+* `tests/test_security_patterns.py` fails on a handful of dangerous patterns anywhere under `src/`.
+* `docs/SECURITY_REVIEWS.md`: an outside review of eleven findings, each with a command that checks it. Two were real: no security lint
+  rules (fixed here), and pins without hashes or scanning (P23, not built yet).
+
 ### Added in this release (P21)
 
 * `SECURITY.md`: the threat model, with a test named for every promise.

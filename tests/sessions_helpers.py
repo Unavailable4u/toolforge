@@ -194,10 +194,10 @@ class SessionRig:
         return found
 
     @property
-    def sessions(self):  # noqa: ANN201
+    def sessions(self):
         return self.runner.sessions
 
-    def call(self, record: VersionRecord, args: dict[str, Any] | None = None, session_id: str | None = None):  # noqa: ANN201
+    def call(self, record: VersionRecord, args: dict[str, Any] | None = None, session_id: str | None = None):
         # What the MCP layer does: a session call may continue on a version that is no longer active.
         return self.runner.run(
             record, args or {}, session_id=session_id, allow_status=tuple(lifecycle.STATUSES)

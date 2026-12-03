@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sqlite3
 import sys
 import time
 from collections.abc import Callable, Sequence
@@ -22,7 +23,7 @@ from typing import Any, Literal
 
 from toolforge import textsafety
 from toolforge.config import RUNTIME_IMAGE, Settings, load_settings
-from toolforge.errors import SandboxUnavailable
+from toolforge.errors import SandboxUnavailable, ToolForgeError
 from toolforge.sandbox import _ml_path
 
 Status = Literal["ok", "warn", "fail", "skip"]
@@ -119,7 +120,7 @@ def check_docker(env: DoctorEnv) -> CheckResult:
         return CheckResult("fail", exc.message, exc.hint)
     try:
         engine = str((client.version() or {}).get("Version", "")).strip()
-    except Exception:
+    except Exception:  # noqa: BLE001 (sandbox boundary: a Docker version that cannot be read is blank)
         engine = ""
     return CheckResult("ok", f"Docker daemon reachable{f' (engine {engine})' if engine else ''}")
 
@@ -132,7 +133,7 @@ def check_runtime_image(env: DoctorEnv) -> CheckResult:
         return CheckResult("skip", "needs a reachable Docker daemon")
     try:
         found = client.images.get(image)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 (sandbox boundary: Docker errors are told apart by type name and reported)
         if type(exc).__name__ == "ImageNotFound":
             if (
                 image == RUNTIME_IMAGE
@@ -183,12 +184,12 @@ def check_proxy_image(env: DoctorEnv) -> CheckResult:
     try:
         client.images.get(PROXY_IMAGE)
         return CheckResult("ok", f"{PROXY_IMAGE} (egress proxy) present")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 (sandbox boundary: Docker errors are told apart by type name and reported)
         if type(exc).__name__ != "ImageNotFound":
             return CheckResult("skip", f"could not look up {PROXY_IMAGE}: {type(exc).__name__}")
     try:
         client.images.get_registry_data(PROXY_IMAGE)
-    except Exception:
+    except Exception:  # noqa: BLE001 (sandbox boundary: an unreachable registry is a skip, whatever the SDK raised)
         return CheckResult(
             "skip",
             f"{PROXY_IMAGE} (egress proxy) is not present and the registry was not reachable: offline?",
@@ -225,7 +226,7 @@ def _session_view(env: DoctorEnv) -> tuple[set[str], list[Any]]:
     try:
         with Registry.from_settings(env.settings) as registry:
             rows = registry.list_sessions(state="open", limit=1000)
-    except Exception:
+    except (ToolForgeError, sqlite3.Error, OSError, ValueError):
         return set(), []
     now = env.now()
     live = {str(r.box) for r in rows if r.box and not r.orphaned(now)}
@@ -244,8 +245,8 @@ def _mark_lost(env: DoctorEnv, orphans: list[Any]) -> None:
                     "its server process was gone; the container was removed by doctor",
                     now=env.now(),
                 )
-    except Exception:
-        pass
+    except (ToolForgeError, sqlite3.Error, OSError, ValueError):
+        pass  # best effort: a registry that cannot be written leaves the row for the server's own reaper
 
 
 def check_leftovers(env: DoctorEnv) -> CheckResult:
@@ -259,7 +260,7 @@ def check_leftovers(env: DoctorEnv) -> CheckResult:
             for c in client.containers.list(all=True, filters={"name": "minilocker-"})
             if str(c.name).startswith("minilocker-")
         ]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 (sandbox boundary: a container list that fails is a warning)
         return CheckResult("warn", f"could not list containers: {type(exc).__name__}")
     now = env.now()
     sandboxes = [c for c in found if (getattr(c, "labels", None) or {}).get("minilocker") == "sandbox"]
@@ -290,7 +291,7 @@ def check_leftovers(env: DoctorEnv) -> CheckResult:
             try:
                 container.remove(force=True)
                 removed.append(str(container.name))
-            except Exception:
+            except Exception:  # noqa: BLE001 (sandbox boundary: a container that will not go is reported as failed)
                 failed.append(str(container.name))
         if failed:
             return CheckResult(
@@ -427,7 +428,7 @@ def run_checks(env: DoctorEnv, checks: Sequence[Check] | None = None) -> list[tu
     for check in CHECKS if checks is None else checks:
         try:
             result = check.run(env)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 (fail closed: a check that crashes is a failed check)
             result = CheckResult("fail", f"the check crashed: {type(exc).__name__}: {str(exc)[:160]}")
         if result.status == "fail" and not check.required:
             result = replace(result, status="warn")

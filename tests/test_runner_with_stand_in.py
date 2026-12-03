@@ -570,7 +570,7 @@ def test_concurrent_opens_get_their_own_boxes_and_the_pool_count_balances(tmp_pa
                 spec(tmp_path, network=("example.com",), ledger_path=str(tmp_path / f"{n}.jsonl"))
             )
             handles.append(handle)
-        except BaseException as exc:  # pragma: no cover - would fail the assertion below
+        except BaseException as exc:  # noqa: BLE001 (the test records whatever was raised and asserts on it)
             errors.append(exc)
 
     threads = [threading.Thread(target=work, args=(n,)) for n in range(8)]

@@ -112,13 +112,13 @@ def test_new_scaffold_has_three_real_tests(tmp_path: Path) -> None:
 def _run_scaffold_tests(source: str, run: object) -> list[str]:
     """Run the scaffold's tests against `run`; return the names of the tests that failed. Our own template, not package code."""
     namespace: dict = {"run": run}
-    exec(compile(source.replace("from tool import run\n", ""), "scaffold_tests", "exec"), namespace)
+    exec(compile(source.replace("from tool import run\n", ""), "scaffold_tests", "exec"), namespace)  # noqa: S102 (runs a scaffold this repository generated)
     failed = []
     for name, test in namespace.items():
         if name.startswith("test_") and callable(test):
             try:
                 test()
-            except Exception:
+            except Exception:  # noqa: BLE001 (the test records whatever was raised and asserts on it)
                 failed.append(name)
     return failed
 
@@ -128,7 +128,7 @@ def test_new_scaffold_tests_pass_on_the_tool_and_fail_on_a_stub(tmp_path: Path) 
     main(["new", "demo_tool", "--dir", str(tmp_path)])
     folder = tmp_path / "demo_tool"
     namespace: dict = {}
-    exec(compile((folder / "tool.py").read_text(), "scaffold_tool", "exec"), namespace)  # our own template
+    exec(compile((folder / "tool.py").read_text(), "scaffold_tool", "exec"), namespace)  # noqa: S102 (runs a scaffold this repository generated)
     source = (folder / "tests" / "test_tool.py").read_text()
     assert _run_scaffold_tests(source, namespace["run"]) == []
     assert len(_run_scaffold_tests(source, lambda args: None)) == 3

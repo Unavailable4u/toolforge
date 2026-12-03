@@ -42,7 +42,7 @@ def _from_docker(image: str) -> str | None:
         if client is not None:
             try:
                 client.close()
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 (sandbox boundary: closing the Docker client is best effort)
                 pass
 
 
@@ -61,7 +61,7 @@ def image_id(
             return None
     try:
         found = lookup(image)
-    except Exception:
+    except Exception:  # noqa: BLE001 (sandbox boundary: an image id that cannot be read is not measured)
         found = None
     with _lock:
         if found:

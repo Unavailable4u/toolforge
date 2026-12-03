@@ -130,7 +130,7 @@ def test_concurrent_acquires_start_exactly_one_proxy() -> None:
         try:
             barrier.wait()
             managers.append(pool.acquire(["a.example.com"]))
-        except BaseException as exc:  # pragma: no cover - only on failure
+        except BaseException as exc:  # noqa: BLE001 (the test records whatever was raised and asserts on it)
             errors.append(exc)
 
     threads = [threading.Thread(target=work) for _ in range(20)]

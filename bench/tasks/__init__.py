@@ -91,7 +91,7 @@ def prompt_for(instance: Instance, fixture_url: str | None = None) -> str:
 
 def rng_for(task_id: str, seed: int, sibling: bool) -> random.Random:
     """The task's own random stream. A string seed is hashed by `random` (SHA-512), the same on every platform and Python 3.12+."""
-    return random.Random(f"toolforge-bench:{task_id}:{seed}:{'sibling' if sibling else 'main'}")
+    return random.Random(f"toolforge-bench:{task_id}:{seed}:{'sibling' if sibling else 'main'}")  # noqa: S311 (seeded, reproducible benchmark data, not security)
 
 
 def answer_object(answer: Any) -> dict[str, Any] | None:

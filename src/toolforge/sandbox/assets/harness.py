@@ -124,7 +124,7 @@ class _Tail(io.TextIOBase):
 def _safe_str(value: object) -> str:
     try:
         return str(value)
-    except BaseException:
+    except BaseException:  # noqa: BLE001 (sandbox boundary: str() of a tool's object may raise anything)
         return f"<{type(value).__name__}>"
 
 
@@ -133,7 +133,7 @@ def _clip(text: str, limit: int) -> str:
 
 
 def _error(kind: str, message: str, trace: str = "") -> dict:
-    assert kind in ERROR_TYPES
+    assert kind in ERROR_TYPES  # noqa: S101 (guards the harness's own constant error names)
     return {"type": kind, "message": _clip(message, TAIL_CHARS), "trace_tail": trace[-TAIL_CHARS:]}
 
 
@@ -142,7 +142,7 @@ def _trace(exc: BaseException) -> str:
     try:
         inner = exc.__traceback__.tb_next if exc.__traceback__ is not None else None
         return "".join(traceback.format_exception(type(exc), exc, inner))
-    except BaseException:
+    except BaseException:  # noqa: BLE001 (sandbox boundary: formatting a tool's exception may raise anything)
         return f"{type(exc).__name__}: {_safe_str(exc)}"
 
 
@@ -162,7 +162,7 @@ def _reexec_with_fixed_hash_seed() -> None:
     os.environ["PYTHONHASHSEED"] = "0"
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     try:
-        os.execv(sys.executable, [sys.executable, "-B", os.path.abspath(__file__), *sys.argv[1:]])
+        os.execv(sys.executable, [sys.executable, "-B", os.path.abspath(__file__), *sys.argv[1:]])  # noqa: S606 (restarts this same interpreter and file, no shell)
     except OSError:
         pass
 
@@ -234,7 +234,7 @@ def _load_state(tf_dir: str) -> dict:
     except FileNotFoundError:
         return {}
     except OSError as exc:
-        raise ValueError(f"the saved session state could not be read ({type(exc).__name__})")
+        raise ValueError(f"the saved session state could not be read ({type(exc).__name__})") from None
     if len(raw) > MAX_STATE_BYTES:
         raise ValueError(f"the saved session state is larger than {MAX_STATE_BYTES // 1024} KB")
     try:
@@ -344,7 +344,7 @@ def _run_tool(request: dict, workspace: str, tf_dir: str, out: _Tail, err: _Tail
         result = function(request["args"], state) if session else function(request["args"])
     except toolforge_sdk.ToolError as exc:
         error = _error("ToolError", _safe_str(exc))
-    except BaseException as exc:  # includes SystemExit and KeyboardInterrupt: whatever the tool does, the envelope still goes out
+    except BaseException as exc:  # noqa: BLE001 (sandbox boundary: whatever the tool raises, the envelope still goes out)
         error = _crash(exc)
     if error is None:
         error = _check_result(result, limit_kb)
@@ -386,7 +386,7 @@ def _spawn(job, timeout_s: float, max_bytes: int) -> tuple[str, object]:
             os.close(read_fd)
             try:
                 body = json.dumps(job(), ensure_ascii=True, allow_nan=False).encode("ascii")
-            except BaseException as exc:  # includes SystemExit from the tool
+            except BaseException as exc:  # noqa: BLE001 (sandbox boundary: includes SystemExit from the tool)
                 body = json.dumps({"__crash": _crash(exc)}).encode("ascii")
             view = memoryview(body)
             while view:
@@ -629,7 +629,7 @@ def _where(exc: BaseException, package: str) -> str:
         ]
         if frames:
             return f" ({os.path.relpath(frames[-1].filename, package)}:{frames[-1].lineno})"
-    except BaseException:
+    except BaseException:  # noqa: BLE001, S110 (sandbox boundary: a location is optional; hostile tracebacks must not stop the envelope)
         pass
     return ""
 
@@ -693,7 +693,7 @@ def _test_job(package: str, workspace: str, test: dict, request: dict, stub: boo
         return {"outcome": "skipped"}
     except AssertionError as exc:
         return {"outcome": "failed", "error": _describe(exc, package)}
-    except BaseException as exc:
+    except BaseException as exc:  # noqa: BLE001 (sandbox boundary: anything a test raises is a test error)
         return {"outcome": "error", "error": _describe(exc, package)}
 
 
@@ -769,7 +769,7 @@ def _emit(channel: int, nonce: str, envelope: dict) -> None:
     """Write the envelope on the private copy of fd 1, with `<` and `>` escaped so the markers can never occur inside it."""
     try:
         body = json.dumps(envelope, ensure_ascii=True, allow_nan=False)
-    except BaseException as exc:  # the tool changed its result after it was checked
+    except BaseException as exc:  # noqa: BLE001 (sandbox boundary: the tool changed its result after it was checked)
         fallback = _error("NotJson", f"the result could not be written as JSON ({type(exc).__name__})")
         body = json.dumps({**envelope, "ok": False, "result": None, "error": fallback}, ensure_ascii=True)
     body = body.replace("<", "\\u003c").replace(">", "\\u003e")
@@ -780,7 +780,7 @@ def _emit(channel: int, nonce: str, envelope: dict) -> None:
     ):  # anything the tool left buffered must not land after the envelope
         try:
             stream.flush()
-        except BaseException:
+        except BaseException:  # noqa: BLE001, S110 (sandbox boundary: a stream the tool replaced must not stop the harness exiting)
             pass
     view = memoryview(data)
     while view:
@@ -819,9 +819,7 @@ def main(argv: list[str]) -> None:
             envelope = _wrapped(_run_tests(request, workspace, "--stub" in flags), started)
         else:
             envelope = _run_tool(request, workspace, tf_dir, out, err, started)
-    except (
-        BaseException
-    ) as exc:  # the request itself was unreadable: a bug in the host or a damaged workspace
+    except BaseException as exc:  # noqa: BLE001 (fail closed: an unreadable request, a host bug or a damaged workspace, still produces a failed envelope)
         envelope = {
             "ok": False,
             "result": None,

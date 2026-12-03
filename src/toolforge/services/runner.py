@@ -924,7 +924,7 @@ class ToolRunner:
                 pages=len(run.pages),
                 egress_attempts=run.egress_attempts,
                 egress_blocked=run.blocked,
-                real_secret_audit="not_measured",
+                real_secret_audit="not_measured",  # noqa: S106 (an audit status word, not a password)
             )
             if record_stats:
                 self._record(target, outcome, run.duration_ms, session, call_id)

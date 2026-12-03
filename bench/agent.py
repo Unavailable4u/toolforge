@@ -547,7 +547,7 @@ class McpBackend:
         found: list[ToolSpec] = []
         cursor: str | None = None
         while True:
-            listed = self._portal.call(lambda: self._client.list_tools(cursor=cursor))
+            listed = self._portal.call(lambda at=cursor: self._client.list_tools(cursor=at))
             found += [ToolSpec(t.name, t.description or "", dict(t.input_schema or {})) for t in listed.tools]
             cursor = getattr(listed, "next_cursor", None)
             if not cursor:

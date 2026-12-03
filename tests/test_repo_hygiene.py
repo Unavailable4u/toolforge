@@ -23,8 +23,12 @@ SECRET_SHAPES = [
 
 def _tracked() -> list[str]:
     try:
-        out = subprocess.run(
-            ["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, check=True, timeout=30
+        out = subprocess.run(  # noqa: S603 (fixed argument list in a test, no shell)
+            ["git", "-C", str(ROOT), "ls-files"],  # noqa: S607 (the developer's own tool, found on PATH)
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
         ).stdout
     except (OSError, subprocess.SubprocessError):
         pytest.skip("not a git checkout")

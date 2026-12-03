@@ -66,7 +66,7 @@ NAME_PATTERN = r"[a-z][a-z0-9_]{2,40}"
 RESERVED_NAME_PREFIXES = ("forge_", "tf_")
 DESCRIPTION_MIN, DESCRIPTION_MAX, WHEN_TO_USE_MAX = 20, 600, 300
 MAX_HOSTS, MAX_SECRETS, MAX_REQUIREMENTS = 8, 4, 10
-SECRET_PATTERN = r"[a-z][a-z0-9_]{0,23}"
+SECRET_PATTERN = r"[a-z][a-z0-9_]{0,23}"  # noqa: S105 (a pattern for secret names, not a secret)
 MIN_EXAMPLES, MAX_EXAMPLES = 1, 5
 MIN_TESTS = 3
 TIMEOUT_RANGE, MEMORY_RANGE, OUTPUT_RANGE = (1, 120), (64, 512), (1, 256)
@@ -831,7 +831,7 @@ def _jsonschema_problem(schema: dict[str, Any]) -> str | None:
     except SchemaError as exc:
         where = "/".join(str(part) for part in exc.absolute_path)
         return _safe(exc.message, 200) + (f" (at /{where})" if where else "")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 (fail closed: a hostile schema that breaks the checker is a problem, not a crash)
         return f"could not be checked ({type(exc).__name__})"
     return None
 
@@ -1008,7 +1008,7 @@ class ToolPackage:
         out = _Collector()
         try:
             self._validate(out, settings)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 (fail closed: a validator that breaks marks the package invalid)
             out.add(
                 "package.internal_error",
                 "package",

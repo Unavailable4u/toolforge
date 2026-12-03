@@ -120,8 +120,8 @@ def checkout_commit(backend: Path) -> str | None:
     say) must not report that repository's commit as MiniLocker's.
     """
     try:
-        out = subprocess.run(
-            ["git", "-C", str(backend), "rev-parse", "--show-toplevel", "HEAD"],
+        out = subprocess.run(  # noqa: S603 (fixed git arguments, no shell; only the checkout path varies)
+            ["git", "-C", str(backend), "rev-parse", "--show-toplevel", "HEAD"],  # noqa: S607 (the operator's own git, found on PATH)
             capture_output=True,
             text=True,
             timeout=10,

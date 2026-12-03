@@ -35,7 +35,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def _fetch(url: str, timeout: int) -> tuple[int, bytes]:
     """`(status, body)` for a GET of `url`; the body is cut at MAX_BODY + 1 bytes so the caller can tell it was too long."""
-    request = urllib.request.Request(
+    request = urllib.request.Request(  # noqa: S310 (build_url fixes https and the declared host)
         url, headers={"Accept": "application/json", "User-Agent": "toolforge-http-json-fetch"}
     )
     opener = urllib.request.build_opener(_NoRedirect)

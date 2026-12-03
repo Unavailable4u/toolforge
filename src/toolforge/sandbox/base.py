@@ -19,7 +19,7 @@ from types import TracebackType
 from typing import Any, Literal, Protocol, Self
 
 WORKSPACE = "/workspace"
-WRITABLE_ROOTS = (WORKSPACE, "/tmp")
+WRITABLE_ROOTS = (WORKSPACE, "/tmp")  # noqa: S108 (a mount point inside the sandbox, not a host temp file)
 _BAD_HOST_CHARS = set(" /:*\\\t\r\n")
 # A brokered service name: MiniLocker's own rule, and the manifest's rule for a secret name.
 SERVICE_NAME = re.compile(r"^[a-z][a-z0-9_]{0,23}$")
@@ -198,7 +198,7 @@ def decoys_planted(events: Iterable[dict]) -> int:
 # mounts). A real run showed `/workspace` as the one change of a tool that wrote nothing. A tool cannot add, remove or change a mount
 # point itself: the root file system is read-only and what it writes lands inside the tmpfs, which `docker diff` does not list. So an
 # entry whose path is exactly a mount point, of any kind, is the sandbox's own doing and is not counted. Every other path counts.
-MOUNT_POINTS = (WORKSPACE, "/tmp")
+MOUNT_POINTS = (WORKSPACE, "/tmp")  # noqa: S108 (a mount point inside the sandbox, not a host temp file)
 
 
 def real_rootfs_changes(count: object, listed: object, mounts: object = ()) -> tuple[int, list[dict], int]:

@@ -82,7 +82,7 @@ def docker_probe(image: str) -> dict[str, Any] | None:
         if client is not None:
             try:
                 client.close()
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 (sandbox boundary: closing the Docker client is best effort)
                 pass
 
 

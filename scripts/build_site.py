@@ -97,8 +97,8 @@ def normalise_repo_url(value: str) -> str:
 
 def _git_origin(root: Path = ROOT) -> str | None:
     try:
-        done = subprocess.run(
-            ["git", "-C", str(root), "remote", "get-url", "origin"],
+        done = subprocess.run(  # noqa: S603 (fixed argument list, no shell; only the repository path varies)
+            ["git", "-C", str(root), "remote", "get-url", "origin"],  # noqa: S607 (the developer's own git, found on PATH)
             capture_output=True,
             text=True,
             timeout=15,
@@ -200,16 +200,16 @@ def th_row(content: str) -> str:
 def _toolforge() -> Any:
     """Import the package; from a checkout that is not installed, use `src/`."""
     try:
-        import toolforge  # noqa: PLC0415
+        import toolforge
     except ImportError:
         sys.path.insert(0, str(ROOT / "src"))
-        import toolforge  # noqa: PLC0415
+        import toolforge
     return toolforge
 
 
 def tools_table() -> str:
     _toolforge()
-    from toolforge.server.tools import META_TOOLS, OPTIONAL_TOOLS  # noqa: PLC0415
+    from toolforge.server.tools import META_TOOLS, OPTIONAL_TOOLS
 
     rows = []
     for tool in META_TOOLS:
@@ -237,7 +237,7 @@ def tools_table() -> str:
 
 def gates_cards(root: Path = SITE / "src") -> str:
     _toolforge()
-    from toolforge.verify.pipeline import GATE_INFO  # noqa: PLC0415
+    from toolforge.verify.pipeline import GATE_INFO
 
     cards = []
     for gate in GATE_INFO:
@@ -275,7 +275,7 @@ def _env_example(path: Path) -> dict[str, tuple[str, str]]:
 
 def settings_table() -> str:
     _toolforge()
-    from toolforge.config import ENV_PREFIX, Settings  # noqa: PLC0415
+    from toolforge.config import ENV_PREFIX, Settings
 
     described = _env_example(ROOT / ".env.example")
     rows = []
@@ -304,7 +304,7 @@ VERDICT_CLASS = {
 
 def attacks_table(results: dict[str, Any]) -> str:
     _toolforge()
-    from toolforge.attacks.catalog import ATTACKS  # noqa: PLC0415
+    from toolforge.attacks.catalog import ATTACKS
 
     measured = ((results.get("attacks") or {}).get("per_attack")) or {}
     rows = []
@@ -333,7 +333,7 @@ def attacks_table(results: dict[str, Any]) -> str:
 
 def attacks_meta(results: dict[str, Any]) -> str:
     _toolforge()
-    from toolforge.attacks.runner import FOOTER  # noqa: PLC0415
+    from toolforge.attacks.runner import FOOTER
 
     run = results.get("attacks")
     if not run:
@@ -504,7 +504,7 @@ def _tour_builder() -> Any:
     scripts = str(ROOT / "scripts")
     sys.path.insert(0, scripts)
     try:
-        import build_tour_data  # noqa: PLC0415
+        import build_tour_data
     finally:
         sys.path.remove(scripts)
     return build_tour_data
@@ -735,11 +735,11 @@ def render_social(out: Path) -> str | None:
     """Render `docs/assets/cover.svg` to a PNG with the converter `scripts/render_cover.py` finds; `None` when there is none."""
     sys.path.insert(0, str(ROOT / "scripts"))
     try:
-        import render_cover  # noqa: PLC0415
+        import render_cover
 
         out.parent.mkdir(parents=True, exist_ok=True)
         return render_cover.render(render_cover.SVG, out)
-    except Exception:  # an image that cannot be made must not stop the site
+    except Exception:  # noqa: BLE001 (optional third-party renderer: an image that cannot be made must not stop the site)
         return None
     finally:
         sys.path.remove(str(ROOT / "scripts"))

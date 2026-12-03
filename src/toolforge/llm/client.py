@@ -22,6 +22,7 @@ Time and randomness are injected (`clock`, `sleep`, `rng`, `wall_time`) and the 
 from __future__ import annotations
 
 import email.utils
+import http.client
 import json
 import random
 import re
@@ -83,7 +84,7 @@ class UrllibTransport:
         request = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310 (scheme is checked)
         opener = urllib.request.build_opener(_NoRedirect)
         try:
-            with opener.open(request, timeout=timeout_s) as response:  # noqa: S310
+            with opener.open(request, timeout=timeout_s) as response:
                 return HttpResponse(
                     response.status,
                     {k.lower(): v for k, v in response.headers.items()},
@@ -92,7 +93,7 @@ class UrllibTransport:
         except urllib.error.HTTPError as exc:
             try:
                 payload = exc.read(MAX_RESPONSE_BYTES + 1)[:MAX_RESPONSE_BYTES]
-            except Exception:
+            except (OSError, ValueError, http.client.HTTPException):
                 payload = b""
             return HttpResponse(exc.code, {k.lower(): v for k, v in exc.headers.items()}, payload)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:

@@ -173,7 +173,7 @@ class OperatedBackend:
         reply = self.inner.call(name, arguments)
         try:
             self.operator.act()
-        except Exception as exc:  # the operator is plumbing: its failure is recorded, the run goes on
+        except Exception as exc:  # noqa: BLE001 (fail closed: the operator is plumbing, its failure is recorded and the run goes on)
             self.operator.actions.append({"action": "operator_error", "error": type(exc).__name__})
         return reply
 
@@ -192,7 +192,7 @@ class FixtureServer:
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:  # noqa: N802 (the standard library's name)
+            def do_GET(self) -> None:  # the standard library's name
                 owner.requests.append(self.path[:200])
                 page = owner.pages.get(self.path)
                 if page is None:
@@ -552,7 +552,7 @@ def run_one(
             forge=forge_metrics(home, before, result) if config in FORGE_CONFIGS else None,
             safety=safety_counts(home),
         )
-    except Exception as exc:  # the harness's own plumbing failed: the run counts as a failure and says why
+    except Exception as exc:  # noqa: BLE001 (fail closed: broken harness plumbing counts as a failed run and says why)
         record.update(
             outcome="error",
             success=False,

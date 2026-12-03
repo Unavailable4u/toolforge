@@ -144,7 +144,7 @@ class BrowserAdapter:
         if self._factory is None:
             try:
                 return str(self._module().BROWSER_IMAGE)
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 (sandbox boundary: this property never raises, whatever MiniLocker's import does; the default image name is used instead)
                 pass
         return BROWSER_IMAGE_DEFAULT
 
@@ -155,11 +155,11 @@ class BrowserAdapter:
             module = self._module()
         except SandboxUnavailable as exc:
             return False, exc.message
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 (sandbox boundary: any import failure means no browser)
             return False, f"the browser sandbox cannot be imported ({type(exc).__name__})"
         try:
             present = bool(module.image_present())
-        except Exception:
+        except Exception:  # noqa: BLE001 (sandbox boundary: any Docker failure means no image)
             present = False
         if not present:
             return False, (
@@ -198,7 +198,7 @@ class BrowserAdapter:
                 box = self._start(manager)
             except SandboxUnavailable as exc:
                 return PlanOutcome(False, error_type="BrowserUnavailable", message=exc.message)
-            except Exception as exc:  # MiniLocker's BrowserUnavailable and Docker errors
+            except Exception as exc:  # noqa: BLE001 (sandbox boundary: MiniLocker and Docker errors are a typed outcome)
                 return PlanOutcome(
                     False,
                     error_type="BrowserUnavailable",
@@ -212,7 +212,7 @@ class BrowserAdapter:
                 result = browser_plan.run_steps(steps, _Clocked(box, deadline, self._clock), hosts=hosts)
             except browser_plan.PlanFailure as failure:
                 rest = {"error_type": _FAILURES[failure.kind], "message": failure.message}
-            except Exception as exc:  # the container went away under the run
+            except Exception as exc:  # noqa: BLE001 (sandbox boundary: the container went away under the run)
                 rest = {
                     "error_type": "SandboxCrashed",
                     "message": f"the browser stopped working ({type(exc).__name__})",
@@ -292,7 +292,7 @@ def _open_ledger(path: str | None) -> ToolforgeLedger | None:
 def _safe(call: Callable[[], Any]) -> dict[str, Any]:
     try:
         value = call()
-    except Exception:
+    except Exception:  # noqa: BLE001 (sandbox boundary: hardening facts that cannot be read are empty)
         return {}
     return value if isinstance(value, dict) else {}
 
@@ -319,7 +319,7 @@ def _log_egress(
         return None, None
     try:
         events = list(manager.events_for(ip, since))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 (sandbox boundary: unobserved egress is recorded as such)
         if ledger is not None:
             ledger.append("forge", "forge.egress.unobserved", {"reason": type(exc).__name__})
         return None, None
@@ -339,7 +339,7 @@ def _destroy(ledger: ToolforgeLedger | None, box: Any) -> bool:
     """Destroy the container and say so. False when it would not go (`toolforge doctor --clean` removes it)."""
     try:
         box.destroy()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 (sandbox boundary: a failed removal is logged and reported)
         if type(exc).__name__ != "NotFound":  # docker.errors.NotFound: already gone
             log.warning("a browser sandbox could not be removed (%s)", type(exc).__name__)
             return False

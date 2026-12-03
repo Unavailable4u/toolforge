@@ -54,7 +54,7 @@ def test_loopback_addresses(host: str) -> None:
 @pytest.mark.parametrize(
     "host",
     [
-        "0.0.0.0",
+        "0.0.0.0",  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
         "::",
         "",
         "10.0.0.5",
@@ -73,19 +73,19 @@ def test_everything_else_is_not_loopback(host: str) -> None:
 def test_a_blank_token_counts_as_no_token(token) -> None:
     assert token_text(token) is None
     with pytest.raises(ConfigError, match="TOOLFORGE_SERVER_TOKEN"):
-        require_token("0.0.0.0", token)
+        require_token("0.0.0.0", token)  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
 
 
 def test_a_secret_str_token_is_read_and_loopback_needs_none() -> None:
     assert token_text(SecretStr(f"  {TOKEN} ")) == TOKEN
     require_token("127.0.0.1", None)
-    require_token("0.0.0.0", SecretStr(TOKEN))
+    require_token("0.0.0.0", SecretStr(TOKEN))  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
 
 
 def test_the_refusal_names_the_variable_and_never_a_value() -> None:
     with pytest.raises(ConfigError) as caught:
-        require_token("0.0.0.0", SecretStr("   "))
-    assert "TOOLFORGE_SERVER_TOKEN" in str(caught.value) and "0.0.0.0" in str(caught.value)
+        require_token("0.0.0.0", SecretStr("   "))  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
+    assert "TOOLFORGE_SERVER_TOKEN" in str(caught.value) and "0.0.0.0" in str(caught.value)  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
     with pytest.raises(ConfigError) as caught:
         require_token("", None)
     assert "all interfaces" in str(caught.value)
@@ -93,10 +93,10 @@ def test_the_refusal_names_the_variable_and_never_a_value() -> None:
 
 def test_a_guard_on_a_public_address_without_a_token_cannot_be_built() -> None:
     with pytest.raises(ConfigError):
-        guard(bind_host="0.0.0.0")
+        guard(bind_host="0.0.0.0")  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
     with pytest.raises(ConfigError):
         guard(bind_host="192.168.1.5", token="  ")
-    assert guard(bind_host="0.0.0.0", token=TOKEN)
+    assert guard(bind_host="0.0.0.0", token=TOKEN)  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
 
 
 # --- The token ------------------------------------------------------------------------------------------------------------------
@@ -184,7 +184,7 @@ def test_the_log_line_names_the_allow_list_settings_of_its_own_listener(
 
 def test_the_refusal_can_name_another_variable() -> None:
     with pytest.raises(ConfigError) as caught:
-        guard(bind_host="0.0.0.0", env_var="TOOLFORGE_DASHBOARD_TOKEN", what="the dashboard")
+        guard(bind_host="0.0.0.0", env_var="TOOLFORGE_DASHBOARD_TOKEN", what="the dashboard")  # noqa: S104 (asserts how a wildcard bind is treated; nothing listens publicly)
     assert "TOOLFORGE_DASHBOARD_TOKEN" in str(caught.value) and "the dashboard" in str(caught.value)
 
 

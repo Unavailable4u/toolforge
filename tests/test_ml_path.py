@@ -46,8 +46,12 @@ def fake_backend(root: Path, **modules: str) -> Path:
 
 def git(*args: str, cwd: Path) -> str:
     env = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
-    return subprocess.run(
-        ["git", *env, *args], cwd=cwd, capture_output=True, text=True, check=True
+    return subprocess.run(  # noqa: S603 (fixed argument list in a test, no shell)
+        ["git", *env, *args],  # noqa: S607 (the developer's own tool, found on PATH)
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.strip()
 
 

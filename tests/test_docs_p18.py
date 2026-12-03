@@ -114,7 +114,7 @@ def test_the_limitations_do_not_claim_numbers() -> None:
 
 def test_the_cover_is_a_self_contained_svg() -> None:
     text = read("docs/assets/cover.svg")
-    dom = xml.dom.minidom.parseString(text)
+    dom = xml.dom.minidom.parseString(text)  # noqa: S318 (parses an SVG this repository renders)
     root = dom.documentElement
     assert (root.getAttribute("width"), root.getAttribute("height")) == ("1200", "630")
     assert (

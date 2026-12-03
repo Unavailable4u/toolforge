@@ -365,7 +365,7 @@ def test_the_runner_can_be_used_from_several_threads() -> None:
             for _ in range(25):
                 with runner.open(spec()):
                     pass
-        except BaseException as exc:  # pragma: no cover - only on failure
+        except BaseException as exc:  # noqa: BLE001 (the test records whatever was raised and asserts on it)
             errors.append(exc)
 
     threads = [threading.Thread(target=work) for _ in range(8)]

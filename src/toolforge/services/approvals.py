@@ -147,9 +147,7 @@ def default_brokers(settings: Settings | None = None) -> tuple[dict[str, str], s
         from toolforge.sandbox.minilocker_runner import broker_service_hosts
 
         return broker_service_hosts(settings), None
-    except (
-        Exception
-    ) as exc:  # no MiniLocker, no Docker SDK: nothing can be brokered, and that is a result, not a crash
+    except Exception as exc:  # noqa: BLE001 (sandbox boundary: nothing can be brokered, and that is a result, not a crash)
         return {}, f"the broker configuration could not be read: {type(exc).__name__}"
 
 
@@ -316,7 +314,7 @@ def _stored_blast_radius(settings: Settings, label: str) -> dict[str, Any]:
     try:
         document, problem = blast_radius.load_stored(settings, label)
         return blast_radius.summarize(document) if document else blast_radius.missing_summary(problem)
-    except Exception as exc:  # a report that cannot be read is shown as missing: it must not stop a request from being opened
+    except Exception as exc:  # noqa: BLE001 (fail closed: a stored report that cannot be used is shown as missing, never hides the request)
         return blast_radius.missing_summary(f"the stored report could not be read ({type(exc).__name__})")
 
 

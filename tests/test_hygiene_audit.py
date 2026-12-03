@@ -16,7 +16,7 @@ class FakeList:
     def __init__(self, by_label: dict[str, list[str]]) -> None:
         self.by_label = by_label
 
-    def list(self, all: bool = False, filters: dict[str, str] | None = None) -> list[Any]:  # noqa: A002
+    def list(self, all: bool = False, filters: dict[str, str] | None = None) -> list[Any]:
         label = (filters or {}).get("label", "")
         return [SimpleNamespace(name=n) for n in self.by_label.get(label, [])]
 

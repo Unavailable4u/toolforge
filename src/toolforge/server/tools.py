@@ -545,7 +545,7 @@ class ToolService:
         try:
             document, problem = blast_radius.load_stored(self._settings, record.label)
             summary = blast_radius.summarize(document) if document else blast_radius.missing_summary(problem)
-        except Exception:  # a report problem must never stop a tool from being described
+        except Exception:  # noqa: BLE001 (MCP edge: a report problem must never stop a tool from being described)
             summary = blast_radius.missing_summary("the stored report could not be used")
         cleaned: dict[str, Any] = fences.clean_json(summary, 300)
         return cleaned
