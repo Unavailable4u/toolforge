@@ -43,7 +43,8 @@ machines, not against other users or programs on this one.
   name or description and filter by status. A success rate with fewer than five recent calls is drawn hatched and says `not measured`, never `0%`.
 * **Tool**: versions with their kind, who made them, the lineage (which version was derived from which), and a link to each version.
 * **Version**: its kind, permissions (network, secrets, and whether it drives a browser), the steps of a browser plan, the gates with their summaries and hints, the gate history, the stored Blast Radius report (summary, and the full
-  page inside a sandboxed frame), recent calls, a **Verify the hash chain** button that re-reads the ledger files a page at a time and checks each
+  page inside a sandboxed frame), recent calls (each time links to the call's page, which draws where its time went as a stacked bar and a table; a call
+  without recorded phases says `not measured` and draws nothing), a **Verify the hash chain** button that re-reads the ledger files a page at a time and checks each
   chain, and the operator actions that apply to its status.
 * **Approvals**: the permission diff first (what the version adds to, keeps from and removes from the active one), then, for a browser plan, every step it will run, then the gates, the skipped
   gates, whether each brokered secret has a broker, and what the network allowance does not stop. The diff is the decision, not the description.
@@ -97,7 +98,8 @@ All under `/api`; the token rule above applies.
 | `GET /tools?q=&status=&limit=&offset=` | tools |
 | `GET /tools/{name}` | versions and lineage |
 | `GET /versions/{name}/{version}` | manifest, permissions, gates with hints, gate history, stats, flags, available actions, recent calls |
-| `GET /versions/{name}/{version}/calls?limit=&before=` | calls, newest first, paged backwards |
+| `GET /versions/{name}/{version}/calls?limit=&before=` | calls, newest first, paged backwards; each has `total_ms` and `phase_ms`, or `null` for "not measured" |
+| `GET /versions/{name}/{version}/calls/{id}` | one call with its `phases` in order, `total_ms` and `unattributed_ms`; `phases` is `null` when none were recorded; a call of another version is a 404 |
 | `GET /versions/{name}/{version}/report?format=json\|html` | the stored Blast Radius report (never generated here) |
 | `GET /ledger/{name}/{version}/verify?limit=&offset=` | hash-chain check of one page of ledger files |
 | `GET /approvals?status=` and `GET /approvals/{id}` | requests, with the permission diff |

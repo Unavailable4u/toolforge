@@ -173,6 +173,60 @@ def test_calls_are_listed_without_the_secret_half_of_a_session_id(tmp_path, regi
     assert "SECRETHALF" not in client.get("/api/versions/my_tool/0.1.0").text
 
 
+# --- call phases (P27) ------------------------------------------------------------------------------------------------------
+
+
+def test_a_call_with_phases_shows_them_in_order_with_what_they_leave_out(
+    tmp_path, registry, settings
+) -> None:
+    submit(settings, registry)
+    record = registry.find_version("my_tool", "0.1.0")
+    registry.record_call(
+        record.id, True, 800, phase_ms={"destroy": 300, "open": 500, "harness": 800}, total_ms=1700
+    )
+    _, client, _ = make_dashboard(tmp_path, registry)
+    listed = client.get("/api/versions/my_tool/0.1.0/calls").json()["calls"][0]
+    assert listed["total_ms"] == 1700 and listed["phase_ms"] == {"open": 500, "harness": 800, "destroy": 300}
+    one = client.get(f"/api/versions/my_tool/0.1.0/calls/{listed['id']}").json()
+    assert one["phases"] == [
+        {"name": "open", "ms": 500},
+        {"name": "harness", "ms": 800},
+        {"name": "destroy", "ms": 300},
+    ]
+    assert (
+        one["unattributed_ms"] == 100 and one["duration_ms"] == 800
+    )  # `duration_ms` is still the harness alone
+
+
+def test_a_call_without_phases_says_not_measured_and_draws_nothing(tmp_path, registry, settings) -> None:
+    submit(settings, registry)
+    record = registry.find_version("my_tool", "0.1.0")
+    registry.record_call(record.id, True, 12)
+    _, client, _ = make_dashboard(tmp_path, registry)
+    row = client.get("/api/versions/my_tool/0.1.0/calls").json()["calls"][0]
+    assert row["total_ms"] is None and row["phase_ms"] is None
+    one = client.get(f"/api/versions/my_tool/0.1.0/calls/{row['id']}").json()
+    assert one["phases"] is None and one["unattributed_ms"] is None  # never an empty bar, never zero
+
+
+def test_an_unknown_call_or_one_of_another_version_is_a_404(tmp_path, registry, settings) -> None:
+    submit(settings, registry)
+    submit(settings, registry, name="other_tool")
+    one, two = registry.find_version("my_tool", "0.1.0"), registry.find_version("other_tool", "0.1.0")
+    registry.record_call(one.id, True, 1)
+    registry.record_call(two.id, True, 2)
+    _, client, _ = make_dashboard(tmp_path, registry)
+    mine = client.get("/api/versions/my_tool/0.1.0/calls").json()["calls"][0]["id"]
+    theirs = client.get("/api/versions/other_tool/0.1.0/calls").json()["calls"][0]["id"]
+    assert client.get(f"/api/versions/my_tool/0.1.0/calls/{mine}").status_code == 200
+    gone = client.get("/api/versions/my_tool/0.1.0/calls/9999")
+    assert gone.status_code == 404 and gone.json()["error"]["code"] == "unknown_call"
+    assert (
+        client.get(f"/api/versions/my_tool/0.1.0/calls/{theirs}").status_code == 404
+    )  # not through another tool's address
+    assert client.get("/api/versions/my_tool/0.1.0/calls/abc").status_code == 422
+
+
 # --- approvals --------------------------------------------------------------------------------------------------------------
 
 

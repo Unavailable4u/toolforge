@@ -6,7 +6,7 @@ Tests register expectations, either a function `(argv, put_files) -> RunOutput` 
 
 Honesty rules (docs/guide/patches/P04-sandbox-seam.md): no code is run, so this module imports nothing that could run one
 (`tests/test_fake_runner.py` checks the imports); a fake never measured anything, so its `hardening` and `measured` are empty
-unless the test supplies them; it writes no ledger file, whatever `ledger_path` says.
+unless the test supplies them, and so is its `phase_ms` (P27); it writes no ledger file, whatever `ledger_path` says.
 """
 
 from __future__ import annotations
@@ -54,8 +54,12 @@ class FakeHandle(ContextHandle):
         hardening: dict | None = None,
         measured: dict | None = None,
         events: Sequence[tuple[str, dict]] | None = None,
+        phase_ms: Mapping[str, int] | None = None,
     ) -> None:
         self.spec = spec
+        self.phase_ms: dict[str, int] = dict(
+            phase_ms or {}
+        )  # what a test says the seam timed: nothing unless it says so
         self.files: dict[str, bytes] = {}  # everything `put` or `thaw` wrote, by absolute path
         self.calls: list[RunCall] = []
         self.closed = False
@@ -184,6 +188,7 @@ class FakeRunner:
         hardening: dict | None = None,
         measured: dict | None = None,
         events: Sequence[tuple[str, dict]] | None = None,
+        phase_ms: Mapping[str, int] | None = None,
     ) -> None:
         self.opened: list[SandboxSpec] = []  # every spec ever passed to `open`, including refused ones
         self.handles: list[FakeHandle] = []
@@ -192,6 +197,7 @@ class FakeRunner:
         self._hardening = hardening
         self._measured = measured
         self._events = events
+        self._phase_ms = phase_ms
         self._lock = threading.Lock()
 
     def expect(self, script: Script) -> None:
@@ -209,6 +215,8 @@ class FakeRunner:
                     "the FakeRunner was told to be unavailable",
                     hint="this simulates a machine without Docker",
                 )
-            handle = FakeHandle(spec, self._script, self._hardening, self._measured, self._events)
+            handle = FakeHandle(
+                spec, self._script, self._hardening, self._measured, self._events, self._phase_ms
+            )
             self.handles.append(handle)
             return handle

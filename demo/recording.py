@@ -66,6 +66,7 @@ FACTS: dict[str, str] = {
     "state_sha256": "hash",
     "network": "count",
     "secrets": "count",
+    "total_ms": "int",  # P27: a finished call's sandbox lifetime, beside `duration_ms`
 }
 METRICS: dict[str, str] = {
     "failures": "int",
@@ -108,6 +109,18 @@ METRICS: dict[str, str] = {
     "tokens_out": "int",
 }
 PERMISSIONS = {"browser": "bool", "inputs": "bool", "network_hosts": "int", "secrets": "int"}
+# P27. The phases of a finished call (`toolforge.phases.PHASES`, compared by `tests/test_call_phases.py`): a name from this list and a whole
+# number of milliseconds, nothing else. A phase that did not happen is simply not there.
+PHASE_MS = {
+    "open": "int",
+    "seed": "int",
+    "restore": "int",
+    "harness": "int",
+    "audit": "int",
+    "destroy": "int",
+}
+# The facts that are themselves a small table: payload key -> the table of names and kinds it may hold.
+NESTED: dict[str, dict[str, str]] = {"metrics": METRICS, "permissions": PERMISSIONS, "phase_ms": PHASE_MS}
 
 
 def _is_int(value: Any) -> bool:
@@ -158,6 +171,13 @@ def facts_of(payload: Mapping[str, Any]) -> dict[str, Any]:
         }
         if kept:
             facts["permissions"] = kept
+    phases = payload.get("phase_ms")
+    if isinstance(phases, Mapping):
+        kept = {
+            k: v for k, kind in PHASE_MS.items() if k in phases and (v := shaped(kind, phases[k])) is not None
+        }
+        if kept:
+            facts["phase_ms"] = kept
     return facts
 
 
@@ -320,10 +340,13 @@ def validate(directory: Path, environ: Mapping[str, str] | None = None) -> list[
             problems.append(f"event {index} has a type that is not kept: {event.get('type')!r}")
         facts = event.get("facts", {})
         for key, value in facts.items():
-            if key not in FACTS and key not in ("metrics", "permissions"):
+            if key not in FACTS and key not in NESTED:
                 problems.append(f"event {index} has a fact that is not allowed: {key}")
-            elif key in ("metrics", "permissions"):
-                table = METRICS if key == "metrics" else PERMISSIONS
+            elif key in NESTED:
+                table = NESTED[key]
+                if not isinstance(value, dict):
+                    problems.append(f"event {index}: {key} must be a table of names and numbers")
+                    continue
                 for inner, inner_value in value.items():
                     if inner not in table or shaped(table[inner], inner_value) is None:
                         problems.append(f"event {index} has a {key} value that is not allowed: {inner}")

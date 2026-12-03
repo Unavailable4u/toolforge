@@ -239,9 +239,31 @@ def call_view(row: CallRow) -> dict[str, Any]:
         "version": row.label,
         "ok": row.ok,
         "duration_ms": row.duration_ms,
+        # P27. Numbers only, from the row. None is "not measured" (a call from before the phases were recorded, a session step, a plan).
+        "total_ms": row.total_ms,
+        "phase_ms": dict(row.phase_ms) if row.phase_ms is not None else None,
         "error_class": clean_text(row.error_class, 60) if row.error_class else None,
         "session": public_session(row.session_id),
         "ts": row.ts,
+    }
+
+
+def call_detail(row: CallRow) -> dict[str, Any]:
+    """One call with its phases laid out for a stacked bar and a table (P27), drawn from the row and nothing else.
+
+    `phases` is in the order the phases happen, each `{name, ms}`; `unattributed_ms` is what `total_ms` holds beyond the listed phases (a
+    sandbox that could not split its close, the runner's own bookkeeping) and is 0 when the phases fill it. A call with no stored
+    timings has `phases: None`: the page says "not measured" and draws nothing, never an empty bar.
+    """
+    view = call_view(row)
+    phases = row.phase_ms
+    if phases is None or row.total_ms is None:
+        return {**view, "phases": None, "unattributed_ms": None}
+    listed = sum(phases.values())
+    return {
+        **view,
+        "phases": [{"name": name, "ms": ms} for name, ms in phases.items()],
+        "unattributed_ms": max(0, row.total_ms - listed),
     }
 
 
@@ -444,6 +466,7 @@ def wanted_list(
 __all__ = [
     "approval_view",
     "available_actions",
+    "call_detail",
     "call_view",
     "calls_page",
     "ledger_verify",

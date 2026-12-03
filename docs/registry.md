@@ -21,7 +21,7 @@ deletes blob files only (see "Garbage collection").
 | `tools` | One row per tool name and the version that is `active` now (or none). |
 | `versions` | One row per version: status, `code_sha` (hash of the package archive), `blob_sha` (the frozen package, once built), the manifest as JSON, who created it, its parent version, timestamps. The tool source is **not** in this table; the blob is the source of truth. |
 | `gate_results` | One row per gate run: gate, `passed` / `failed` / `skipped`, detail (plain JSON, capped at 64 KB), start and finish time. |
-| `calls` | One row per finished call: ok, duration, error class, session id, time. |
+| `calls` | One row per finished call: ok, duration, error class, session id, time. Since schema version 6 (P27) also `total_ms` and `phase_ms_json`, the same numbers as the call's `forge.call.finished` event. Both are `NULL` ("not measured", never zero) for a call from before that, a session step and a browser plan. |
 | `approvals` | One row per approval request: its state (`pending`, `approved`, `denied`), who decided and the request document. The flow is in [approvals](approvals.md). |
 | `tool_search` | The full-text index over name, description, `when_to_use` and example text. It has rows only for `active` versions. |
 | `demand` | One row per need that `forge_find` could not meet: the cleaned query, how often, first and last seen, best confidence (`none` or `low`). See "Demand signals". |

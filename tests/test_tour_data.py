@@ -484,3 +484,39 @@ def test_no_fact_reaches_the_page_that_a_recording_may_not_hold() -> None:
     assert tour.PERMISSIONS == recording.PERMISSIONS
     for key, kind in tour.ALL_FACTS.items():
         assert (kind == "choice") == (key in tour.CHOICES), f"{key}: open text has no way onto the page"
+
+
+# --- the phases of a call (P27) -------------------------------------------------------------------------------------------------------
+
+
+def test_the_tours_phase_list_is_the_recordings_and_the_softwares() -> None:
+    from toolforge import phases
+
+    assert tour.PHASE_MS == recording.PHASE_MS == dict.fromkeys(phases.PHASES, "int")
+    assert tour.PHASE_FACTS == {f"phase_{name}_ms": "int" for name in phases.PHASES}
+    assert set(tour.PHASE_FACTS) <= set(tour.ALL_FACTS) and not set(tour.PHASE_FACTS) & set(tour.CHOICES)
+
+
+def test_a_finished_call_shows_its_phases_as_plain_numbers_and_nothing_else() -> None:
+    facts = tour.clean_facts(
+        {
+            "duration_ms": 800,
+            "total_ms": 6200,
+            "phase_ms": {
+                "open": 900,
+                "harness": 800,
+                "audit": True,
+                "seed": "slow",
+                "password": 5,
+                "destroy": -1,
+            },
+        }
+    )
+    assert facts == {"duration_ms": 800, "total_ms": 6200, "phase_harness_ms": 800, "phase_open_ms": 900}
+
+
+@pytest.mark.parametrize("hostile", [HOSTILE, FAKE_TOKEN, ["open"], {"open": HOSTILE}, 5, None])
+def test_a_hand_edited_phase_table_cannot_carry_text_to_the_page(hostile: Any) -> None:
+    facts = tour.clean_facts({"phase_ms": hostile})
+    assert not [k for k in facts if k.startswith("phase_")] or all(isinstance(v, int) for v in facts.values())
+    assert HOSTILE not in json.dumps(facts) and FAKE_TOKEN not in json.dumps(facts)

@@ -19,7 +19,7 @@ import json
 import logging
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from toolforge.errors import RegistryError, brief
+from toolforge.phases import check_phase_ms, check_total_ms
 
 log = logging.getLogger(__name__)
 
@@ -202,6 +203,14 @@ _P30_SCHEMA: tuple[str, ...] = (
     "CREATE INDEX demand_by_last_seen ON demand(last_seen)",
 )
 
+# P27. Where a call's time went. `phase_ms_json` is `{phase: whole ms}` (see `toolforge.phases`) and `total_ms` the sandbox's life as the
+# runner saw it. Both are NULL for a call recorded before this migration, for a session step and for a browser plan: NULL is "not
+# measured", never zero. `duration_ms` keeps its meaning.
+_P27_SCHEMA: tuple[str, ...] = (
+    "ALTER TABLE calls ADD COLUMN total_ms INTEGER",
+    "ALTER TABLE calls ADD COLUMN phase_ms_json TEXT",
+)
+
 # Append only. A released migration is never edited: later patches add a new entry.
 MIGRATIONS: list[Migration] = [
     Migration(1, "initial schema", _INITIAL_SCHEMA),
@@ -209,6 +218,7 @@ MIGRATIONS: list[Migration] = [
     Migration(3, "regression cases, problem reports and repairs", _P12_SCHEMA),
     Migration(4, "session metadata", _P13_SCHEMA),
     Migration(5, "demand signals", _P30_SCHEMA),
+    Migration(6, "call phase timings", _P27_SCHEMA),
 ]
 
 
@@ -475,17 +485,29 @@ def record_call(
     duration_ms: int,
     error_class: str | None = None,
     session_id: str | None = None,
+    *,
+    phase_ms: Mapping[str, int] | None = None,
+    total_ms: int | None = None,
 ) -> None:
-    """Record one finished call. Free text is clipped, because error classes and session ids can originate from a tool run."""
+    """Record one finished call. Free text is clipped, because error classes and session ids can originate from a tool run.
+
+    `phase_ms` and `total_ms` (P27) are optional and stored as given once checked; None stays NULL, which reads as "not measured".
+    """
     if isinstance(duration_ms, bool) or not isinstance(duration_ms, int) or duration_ms < 0:
         raise RegistryError(
             f"duration_ms must be a non-negative whole number, got {duration_ms!r}", code="invalid_call"
         )
+    try:
+        phases = json.dumps(check_phase_ms(phase_ms)) if phase_ms is not None else None
+        total = check_total_ms(total_ms) if total_ms is not None else None
+    except ValueError as exc:
+        raise RegistryError(str(exc), code="invalid_call") from None
     with db.transaction() as conn:
         if conn.execute("SELECT 1 FROM versions WHERE id = ?", (version_id,)).fetchone() is None:
             raise RegistryError(f"no version with id {version_id}", code="unknown_version")
         conn.execute(
-            "INSERT INTO calls (version_id, ok, duration_ms, error_class, session_id, ts) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO calls (version_id, ok, duration_ms, error_class, session_id, ts, total_ms, phase_ms_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 version_id,
                 1 if ok else 0,
@@ -493,6 +515,8 @@ def record_call(
                 _clip(error_class),
                 _clip(session_id),
                 db.now(),
+                total,
+                phases,
             ),
         )
 

@@ -259,6 +259,17 @@ def build_dashboard(
     def calls(name: str, version: str, limit: int | None = None, before: int | None = None) -> dict[str, Any]:
         return views.calls_page(reg, need_version(name, version), limit=limit, before=before)
 
+    @read.get("/versions/{name}/{version}/calls/{call_id}")
+    def one_call(name: str, version: str, call_id: int) -> dict[str, Any]:
+        record = need_version(name, version)
+        row = reg.get_call(record.id, call_id)
+        if row is None:
+            raise StarletteHTTPException(
+                404,
+                {"code": "unknown_call", "message": f"no call {call_id} of {clean_text(record.label, 80)}"},
+            )
+        return views.call_detail(row)
+
     @read.get("/versions/{name}/{version}/report", response_model=None)
     def report(name: str, version: str, format: Literal["json", "html"] = "json") -> Any:
         record = need_version(name, version)

@@ -13,6 +13,9 @@ Security properties, and the tests that prove them:
   is never restarted under a running sandbox (`tests/test_egress_pool.py`, and `egress_carryover` in the Attack Lab);
 * decoy values and environment contents are never logged, only the ids and labels `Watch` produces.
 
+A handle also times the parts of `open` and `close` that only it can see (`phase_ms`: `seed`, `audit`, `destroy`, whole milliseconds,
+P27). The numbers are measures and nothing else: they never gate anything and carry no text (`tests/test_runner_with_stand_in.py`).
+
 Known limits, written down on purpose. The proxy has one allowlist, so while two runs with the *same* set overlap they share it, and a
 run that overlaps another cannot have a different one (it waits). Within one run the allowlist is the run's own: nothing carries over
 from an earlier run (P25). The same is true of brokered services: the proxy cannot tell sandboxes apart, so a sandbox attached to it can
@@ -342,7 +345,12 @@ class MiniLockerHandle(ContextHandle):
         pool: EgressPool | None,
         snapshot: Any,
         started_at: float,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._clock = clock
+        self.phase_ms: dict[
+            str, int
+        ] = {}  # what this handle timed itself: `seed`, `audit`, `destroy` (see `toolforge.phases`)
         self._box = box
         self._watch = watch
         self._ledger = ledger
@@ -368,6 +376,9 @@ class MiniLockerHandle(ContextHandle):
     @property
     def name(self) -> str:
         return str(self._box.name)
+
+    def _timed(self, phase: str, began: float, ended: float) -> None:
+        self.phase_ms[phase] = max(0, round((ended - began) * 1000))
 
     def _check_usable(self) -> None:
         if self.closed:
@@ -466,6 +477,7 @@ class MiniLockerHandle(ContextHandle):
         error: BaseException | None = None
         hardening: dict = {}
         measured: dict = {}
+        began = self._clock()
         try:
             self._flush_egress()
             hardening = (
@@ -477,6 +489,7 @@ class MiniLockerHandle(ContextHandle):
             measured = dict(audits[-1].get("payload") or {}) if audits else {}
         except BaseException as exc:  # noqa: BLE001 (sandbox boundary: kept and raised after the container is destroyed)
             error = exc
+        audited = self._clock()
         destroyed, destroy_error = self._destroy()
         self._release()
         if destroyed:
@@ -486,6 +499,10 @@ class MiniLockerHandle(ContextHandle):
                 error = error or exc
         else:
             error = error or destroy_error
+        self._timed(
+            "audit", began, audited
+        )  # recorded before any `raise`: a close that failed still says how long it took
+        self._timed("destroy", audited, self._clock())
         decoys, egress = split_events(self._ledger.events[self._first_event :])
         self._summary = AuditSummary(
             hardening=dict(hardening),
@@ -533,8 +550,10 @@ class MiniLockerRunner:
         settings: Settings | None = None,
         pool: EgressPool | None = None,
         sandbox_factory: Callable[..., Any] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._settings = settings
+        self._clock = clock  # times the decoy seeding and, through the handle, the audit and the destroy
         image = settings.egress_proxy_image if settings is not None else ""
         wait_s = settings.egress_wait_s if settings is not None else EGRESS_WAIT_DEFAULT_S
         self.pool = pool or EgressPool(partial(_start_proxy, image=image) if image else None, wait_s=wait_s)
@@ -584,11 +603,14 @@ class MiniLockerRunner:
                 pool=self.pool if manager is not None else None,
                 snapshot=snapshot,
                 started_at=started_at,
+                clock=self._clock,
             )
             self._record_created(handle, spec)
             if spec.decoys:
                 reason = "decoys_unavailable"
+                seeding = self._clock()
                 self._plant_decoys(handle)
+                handle._timed("seed", seeding, self._clock())
             return handle
         except BaseException:
             # The one place a half-opened sandbox is torn down: destroy it once, give the proxy back, and say so in the ledger.

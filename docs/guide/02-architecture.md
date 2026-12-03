@@ -168,8 +168,10 @@ Each call writes `forge.call.started` before its sandbox exists and `forge.call.
 `ledgers/<tool>@<version>/<call-id>.jsonl` (`ledgers/_dev/...` for `--dev-unverified`); the sandbox's own events go to the same chain
 while it is open. `started` carries the call id, tool label, `code_sha`, the SHA-256 and size of the arguments, the number and size
 of files, the limits and the network rule. `finished` carries `ok`, the error type, the host-measured `duration_ms`, `truncated`,
-`sandbox_timed_out`, `result_bytes` and the audit summary (`cleanup_ok`, `egress_attempts`, `decoy_events`, `real_secret_audit`). Argument values, file
-names, results and output text never enter the ledger. A call that cannot write `started` does not run.
+`sandbox_timed_out`, `result_bytes` and the audit summary (`cleanup_ok`, `egress_attempts`, `decoy_events`, `real_secret_audit`). Since P27 it also
+carries `phase_ms` (whole milliseconds for the phases that happened, among `open`, `seed`, `restore`, `harness`, `audit` and `destroy`, in that order) and
+`total_ms` (the sandbox's life as the runner saw it); `duration_ms` is still the harness run alone, and a failed open still carries what ran. See
+`docs/PERFORMANCE.md`. Argument values, file names, results and output text never enter the ledger. A call that cannot write `started` does not run.
 
 ## Directory layout at the end
 

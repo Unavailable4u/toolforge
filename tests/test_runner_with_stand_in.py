@@ -593,3 +593,69 @@ def test_shutdown_is_refused_while_a_sandbox_is_open(tmp_path: Path) -> None:
     assert runner.shutdown() is False
     handle.close()
     assert runner.shutdown() is True and pool.allowed == frozenset()
+
+
+# -- phase timings (P27): what only the seam can see ---------------------------------------------------------------------------------
+
+
+class Ticker:
+    """A clock that moves 10 ms every time it is read, so a stretch between two readings is exact."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        self.now += 0.010
+        return self.now
+
+
+def timed(factory: Factory | None = None) -> tuple[MiniLockerRunner, Factory]:
+    factory = factory or Factory()
+    return MiniLockerRunner(pool=EgressPool(FakeManager), sandbox_factory=factory, clock=Ticker()), factory
+
+
+def test_a_handle_times_seeding_the_audit_and_the_destroy(
+    recording: type[RecordingWatch], tmp_path: Path
+) -> None:
+    runner, _ = timed()
+    handle = runner.open(spec(tmp_path, decoys=True))
+    assert handle.phase_ms == {"seed": 10}  # one reading before and one after planting
+    handle.close()
+    assert handle.phase_ms == {"seed": 10, "audit": 10, "destroy": 10}
+
+
+def test_a_sandbox_without_decoys_has_no_seed_phase(tmp_path: Path) -> None:
+    runner, _ = timed()
+    handle = runner.open(spec(tmp_path, decoys=False))
+    handle.close()
+    assert "seed" not in handle.phase_ms and set(handle.phase_ms) == {"audit", "destroy"}
+
+
+def test_a_close_that_failed_still_says_how_long_it_took(
+    recording: type[RecordingWatch], tmp_path: Path
+) -> None:
+    runner, factory = timed()
+    handle = runner.open(spec(tmp_path, decoys=True))
+    recording.instances[0].audit_error = RuntimeError("audit broke")
+    with pytest.raises(RuntimeError, match="audit broke"):
+        handle.close()
+    assert set(handle.phase_ms) == {"seed", "audit", "destroy"} and factory.boxes[0].destroyed == 1
+
+
+def test_a_second_close_does_not_time_again(tmp_path: Path) -> None:
+    runner, _ = timed()
+    handle = runner.open(spec(tmp_path))
+    handle.close()
+    before = dict(handle.phase_ms)
+    handle.close()
+    assert handle.phase_ms == before
+
+
+def test_the_timings_hold_only_whole_numbers_and_no_text(
+    recording: type[RecordingWatch], tmp_path: Path
+) -> None:
+    runner, _ = timed()
+    handle = runner.open(spec(tmp_path, decoys=True))
+    handle.close()
+    assert all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in handle.phase_ms.values())
+    assert set(handle.phase_ms) <= {"seed", "audit", "destroy"}

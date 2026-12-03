@@ -180,6 +180,11 @@ def test_a_clean_recording_validates(tmp_path: Path) -> None:
         ({"t": 0, "type": "forge.submitted", "facts": {}, "text": "hello"}, "keys that are not allowed"),
         ({"t": 0, "type": "forge.submitted", "facts": {"metrics": {"mystery": 1}}}, "not allowed"),
         ({"t": 0, "type": "forge.submitted", "facts": {"code_sha": "abc"}}, "12 hex"),
+        ({"t": 0, "type": "forge.call.finished", "facts": {"phase_ms": {"nap": 1}}}, "not allowed"),
+        ({"t": 0, "type": "forge.call.finished", "facts": {"phase_ms": {"open": "slow"}}}, "not allowed"),
+        ({"t": 0, "type": "forge.call.finished", "facts": {"phase_ms": {"open": True}}}, "not allowed"),
+        ({"t": 0, "type": "forge.call.finished", "facts": {"phase_ms": "open: 5"}}, "table of names"),
+        ({"t": 0, "type": "forge.call.finished", "facts": {"total_ms": "fast"}}, "shape"),
     ],
 )
 def test_validation_catches_a_hand_edited_event(
@@ -209,3 +214,60 @@ def test_a_recording_is_exactly_three_files(tmp_path: Path) -> None:
 def test_long_or_multiline_strings_never_pass(tmp_path: Path) -> None:
     bad = {"t": 0, "type": "forge.submitted", "facts": {"submitted_by": "a" * 80}}
     assert recording.validate(make(tmp_path, [bad]))
+
+
+# --- phases of a call (P27) ---------------------------------------------------------------------------------------------------------
+
+
+def test_the_phases_of_a_finished_call_are_kept_as_numbers_and_nothing_else() -> None:
+    raw = event(
+        "forge.call.finished",
+        100.0,
+        {
+            "duration_ms": 800,
+            "total_ms": 6200,
+            "phase_ms": {
+                "open": 900,
+                "harness": 800,
+                "destroy": 400,
+                "password": 1,
+                "seed": "slow",
+                "audit": True,
+            },
+        },
+    )
+    facts = recording.sanitise([("a@1.0.0", "box", [raw])], {"forge": (0.0, 1000.0)})[0][0]["facts"]
+    assert facts == {
+        "duration_ms": 800,
+        "total_ms": 6200,
+        "phase_ms": {
+            "open": 900,
+            "harness": 800,
+            "destroy": 400,
+        },  # an unknown name, text and a boolean are dropped
+    }
+
+
+def test_a_call_with_no_phases_has_no_phase_fact() -> None:
+    raw = event("forge.call.finished", 100.0, {"duration_ms": 800, "phase_ms": {"nothing": 1}})
+    facts = recording.sanitise([("a@1.0.0", "box", [raw])], {"forge": (0.0, 1000.0)})[0][0]["facts"]
+    assert "phase_ms" not in facts  # a phase that did not happen is absent, not an empty table or a zero
+
+
+def test_a_recording_with_phases_validates(tmp_path: Path) -> None:
+    ok = {
+        "t": 0.0,
+        "act": "forge",
+        "ledger": "box",
+        "tool": "a@1.0.0",
+        "type": "forge.call.finished",
+        "facts": {"duration_ms": 800, "total_ms": 2000, "phase_ms": {"open": 900, "harness": 800}},
+    }
+    assert recording.validate(make(tmp_path, [ok])) == []
+
+
+def test_the_recordings_phase_list_is_the_softwares() -> None:
+    from toolforge import phases
+
+    assert tuple(recording.PHASE_MS) == phases.PHASES
+    assert set(recording.PHASE_MS.values()) == {"int"}

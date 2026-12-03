@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from toolforge.errors import RegistryError, brief
+from toolforge.phases import check_phase_ms, check_total_ms
 from toolforge.registry import health, lifecycle, search, sessions
 from toolforge.registry.db import (
     GATE_STATUSES,
@@ -83,6 +84,9 @@ class CallRow:
     error_class: str | None
     session_id: str | None
     ts: str
+    # P27. None is "not measured" (a call from before the phases were recorded, a session step, a browser plan), never zero.
+    total_ms: int | None = None
+    phase_ms: dict[str, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -277,8 +281,20 @@ class Registry:
         duration_ms: int,
         error_class: str | None = None,
         session_id: str | None = None,
+        *,
+        phase_ms: Mapping[str, int] | None = None,
+        total_ms: int | None = None,
     ) -> None:
-        record_call(self.db, version_id, ok, duration_ms, error_class, session_id)
+        record_call(
+            self.db,
+            version_id,
+            ok,
+            duration_ms,
+            error_class,
+            session_id,
+            phase_ms=phase_ms,
+            total_ms=total_ms,
+        )
 
     def stats(self, target: int | str) -> Stats:
         """Statistics for a version id, for `name@version`, or for a tool name (its active version).
@@ -308,6 +324,15 @@ class Registry:
 
     @staticmethod
     def _call_row(r: sqlite3.Row) -> CallRow:
+        phases: dict[str, int] | None = None
+        total: int | None = None
+        try:  # a row that does not parse is "not measured", never a crash of a page that lists calls
+            if r["phase_ms_json"] is not None:
+                phases = check_phase_ms(json.loads(r["phase_ms_json"]))
+            if r["total_ms"] is not None:
+                total = check_total_ms(r["total_ms"])
+        except ValueError:
+            phases, total = None, None
         return CallRow(
             r["id"],
             r["version_id"],
@@ -317,7 +342,18 @@ class Registry:
             r["error_class"],
             r["session_id"],
             r["ts"],
+            total,
+            phases,
         )
+
+    def get_call(self, version_id: int, call_id: int) -> CallRow | None:
+        """One call of a version by its row id, or None."""
+        row = self.db.query_one(
+            "SELECT c.*, v.name, v.version FROM calls c JOIN versions v ON v.id = c.version_id "
+            "WHERE c.version_id = ? AND c.id = ?",
+            (version_id, call_id),
+        )
+        return self._call_row(row) if row else None
 
     def recent_calls(
         self, version_id: int, *, limit: int = 20, before_id: int | None = None

@@ -50,7 +50,10 @@ def rows(db: Database) -> list[dict]:
 
 
 def test_the_migration_is_appended_and_creates_the_table(db: Database) -> None:
-    assert MIGRATIONS[-1].name == "demand signals" and MIGRATIONS[-1].version == 5
+    migration = next(
+        m for m in MIGRATIONS if m.name == "demand signals"
+    )  # later patches append after it, so not `[-1]`
+    assert migration.version == 5 and MIGRATIONS.index(migration) == 4
     columns = [r["name"] for r in db.query("PRAGMA table_info(demand)")]
     assert columns == ["key", "query", "count", "first_seen", "last_seen", "best_confidence"]
 
@@ -59,13 +62,17 @@ def test_an_older_database_gains_the_table_on_open(tmp_path: Path, monkeypatch: 
     from toolforge.registry import db as db_module
 
     path = tmp_path / "old.sqlite3"
-    monkeypatch.setattr(db_module, "MIGRATIONS", MIGRATIONS[:-1])
+    monkeypatch.setattr(
+        db_module, "MIGRATIONS", MIGRATIONS[:4]
+    )  # what a database had before this table (versions 1 to 4)
     old = Database(path)
     assert old.schema_version() == 4 and not old.query("SELECT name FROM sqlite_master WHERE name = 'demand'")
     old.close()
     monkeypatch.undo()
     new = Database(path)
-    assert new.schema_version() == 5 and new.query("SELECT name FROM sqlite_master WHERE name = 'demand'")
+    assert new.schema_version() == MIGRATIONS[-1].version >= 5 and new.query(
+        "SELECT name FROM sqlite_master WHERE name = 'demand'"
+    )
     new.close()
 
 

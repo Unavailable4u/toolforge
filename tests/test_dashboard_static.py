@@ -105,3 +105,11 @@ def test_nested_lists_of_nodes_are_flattened_all_the_way() -> None:
     code = code_only(JS)
     assert "kids.flat(Infinity)" in code and "nodes.flat(Infinity)" in code
     assert ".flat()" not in code
+
+
+def test_the_phase_bar_is_sized_through_the_style_object_not_an_inline_attribute() -> None:
+    """P27: the page's policy refuses a `style` attribute, so a segment's width is set on `.style`, and the page never writes the attribute."""
+    code = code_only(JS)
+    assert code.count(".style.width") == 1
+    assert "style:" not in code and "'style'" not in code and '"style"' not in code
+    assert "function viewCall" in code and "'/calls/'" in code

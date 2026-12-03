@@ -10,7 +10,7 @@ A recording is the three files `demo/recording.py` (P18) writes: `recording.json
 where that goes wrong. What reaches the page is decided here, by an allowlist and not a blocklist:
 
 * An event is kept only if its type has a fixed label template in `LABELS`. The label is written from the template, never copied from the file.
-* A fact is kept only if its key is in `FACTS`, `METRICS`, `PERMISSIONS` or `CALL_FACTS` **and** its value has the shape that key allows: an
+* A fact is kept only if its key is in `FACTS`, `METRICS`, `PERMISSIONS`, `PHASE_FACTS` or `CALL_FACTS` **and** its value has the shape that key allows: an
   integer, a boolean, a gate id, a hash cut to its first 12 hex characters, or **one word of a closed list** (`CHOICES`). No key accepts
   open text, so a token that happens to look like a short label has nowhere to go. A miss is dropped, never repaired.
 * The only names copied from a recording are a tool's name and version, in the shape a package manifest allows, and a ToolForge version
@@ -191,6 +191,7 @@ FACTS: dict[str, str] = {
     "args_sha256": "hash",
     "network": "int",
     "secrets": "int",
+    "total_ms": "int",
 }
 #: the same for a gate event's `metrics`.
 METRICS: dict[str, str] = {
@@ -230,6 +231,17 @@ METRICS: dict[str, str] = {
 }
 #: the same for the `permissions` summary of a submission.
 PERMISSIONS: dict[str, str] = {"browser": "bool", "inputs": "bool", "network_hosts": "int", "secrets": "int"}
+#: the same for the phases of a finished call (P27, `phase_ms` in the event). Each reaches the page as the fact `phase_<name>_ms`, a whole
+#: number of milliseconds; a name that is not here, or a value that is not a whole number, has no way onto the page.
+PHASE_MS: dict[str, str] = {
+    "open": "int",
+    "seed": "int",
+    "restore": "int",
+    "harness": "int",
+    "audit": "int",
+    "destroy": "int",
+}
+PHASE_FACTS: dict[str, str] = {f"phase_{name}_ms": kind for name, kind in PHASE_MS.items()}
 #: the same for one agent call in the transcript.
 CALL_FACTS: dict[str, str] = {
     "step": "int",
@@ -240,7 +252,7 @@ CALL_FACTS: dict[str, str] = {
     "arguments_sha256": "hash",
 }
 #: Every fact key the page may be given, with its kind.
-ALL_FACTS: dict[str, str] = {**FACTS, **METRICS, **PERMISSIONS, **CALL_FACTS}
+ALL_FACTS: dict[str, str] = {**FACTS, **METRICS, **PERMISSIONS, **CALL_FACTS, **PHASE_FACTS}
 
 #: The label of an event, written from its type. `{gate}` is filled from the validated gate id and `{tool}` from the validated meta-tool
 #: name; nothing else from a recording is ever read for a label.
@@ -327,6 +339,11 @@ def clean_facts(payload: Any) -> dict[str, Any]:
         facts.setdefault(key, value)
     for key, value in _pick(payload.get("permissions"), PERMISSIONS).items():
         facts.setdefault(key, value)
+    phases = payload.get("phase_ms")
+    if isinstance(phases, dict):
+        for name in PHASE_MS:
+            if name in phases and (value := shaped(f"phase_{name}_ms", phases[name])) is not None:
+                facts.setdefault(f"phase_{name}_ms", value)
     return dict(sorted(facts.items()))
 
 

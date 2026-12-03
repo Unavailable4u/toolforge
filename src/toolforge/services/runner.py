@@ -9,6 +9,9 @@ Security properties, and the tests that prove them (`tests/test_tool_runner.py` 
 * A timeout or a kill is decided by the host's own view of the sandbox, never by what the envelope says
   (`test_a_timed_out_run_is_a_timeout_whatever_it_printed`), and `duration_ms` is measured here (`test_duration_is_measured_on_the_host`).
 * Every sandbox that is opened is closed on every path (`test_the_sandbox_is_closed_on_every_path`).
+* Where a call's time goes (P27) is measured here with the injected clock and written beside `duration_ms`, never instead of it:
+  `phase_ms` and `total_ms` on `forge.call.finished` and on the call's row, the same numbers in both
+  (`tests/test_call_phases.py`). `duration_ms` is still the harness run alone (`test_duration_is_measured_on_the_host`).
 * A blob is unpacked on the host without extracting anything: only plain files with safe names, within a size budget, are
   re-packed and handed to the sandbox (`test_unusable_blobs_are_refused`).
 * The ledger of a call is written before the sandbox exists and after it is gone, never while it is open, because the sandbox's own
@@ -68,6 +71,7 @@ from toolforge.ledger import OPERATOR_LEDGER
 from toolforge.models.package import ToolPackage, entry_file, json_problem
 from toolforge.models.results import CallError, CallResult
 from toolforge.packaging import check_rel_path
+from toolforge.phases import PHASES, seam_phase_ms
 from toolforge.registry import VersionRecord, lifecycle
 from toolforge.sandbox import harness
 from toolforge.sandbox.base import RunOutput, SandboxRunner, SandboxSpec, decoy_violations
@@ -122,6 +126,9 @@ class RegistryLike(Protocol):
         duration_ms: int,
         error_class: str | None = None,
         session_id: str | None = None,
+        *,
+        phase_ms: Mapping[str, int] | None = None,
+        total_ms: int | None = None,
     ) -> None: ...
 
     # Sessions (P13): only a runner that keeps sessions needs these.
@@ -358,6 +365,66 @@ def _is_sha256(value: object) -> bool:
 
 def _failure(kind: str, message: str, hint: str = "", **rest: Any) -> _Outcome:
     return _Outcome(ok=False, error=CallError(type=kind, message=message, hint=hint), **rest)
+
+
+class _CallTiming:
+    """Where one call's time goes (P27): a cursor over the runner's own clock that attributes each stretch to the phase that was running.
+
+    `to(next)` ends the phase in progress at a reading and starts the next, so the stretches follow one another with no gap and no clock
+    starts after the thing it should include. A reading may be passed in (`started` for the harness is the very reading `duration_ms`
+    uses, so `duration_ms` is untouched). The sandbox seam supplies only the splits that happen inside `open` and `close`
+    (`phases.seam_phase_ms`); the rest comes from this clock.
+    """
+
+    def __init__(self, clock: Callable[[], float]) -> None:
+        self._clock = clock
+        self._spans = dict.fromkeys(("open", "restore", "harness", "close"), 0.0)
+        self._entered = {"open"}
+        self._phase = "open"
+        self._begin = self._last = clock()
+        self._end = self._begin
+        self._seam: dict[str, int] = {}
+
+    @property
+    def phase(self) -> str:
+        return self._phase
+
+    def to(self, phase: str, now: float | None = None) -> None:
+        now = self._clock() if now is None else now
+        if self._phase in self._spans:
+            self._spans[self._phase] += now - self._last
+        self._last = self._end = now
+        self._phase = phase
+        self._entered.add(phase)
+
+    def seam(self, handle: object) -> None:
+        self._seam = seam_phase_ms(handle)
+
+    @staticmethod
+    def _ms(seconds: float) -> int:
+        return max(0, round(seconds * 1000))  # a clock that went backwards gives 0, never a negative
+
+    def fields(self) -> dict[str, Any]:
+        """`{"phase_ms": {...}, "total_ms": n}` for the finished event and the call row. Ends the phase in progress, if any."""
+        if self._phase != "done":
+            self.to("done")
+        opened, closed = self._ms(self._spans["open"]), self._ms(self._spans["close"])
+        seed = min(self._seam.get("seed", opened), opened) if "seed" in self._seam else None
+        destroy = min(self._seam["destroy"], closed) if "destroy" in self._seam else None
+        audit = min(self._seam["audit"], closed - (destroy or 0)) if "audit" in self._seam else None
+        found: dict[str, int | None] = {
+            "open": opened - (seed or 0),
+            "seed": seed,
+            "restore": self._ms(self._spans["restore"]) if "restore" in self._entered else None,
+            "harness": self._ms(self._spans["harness"]) if "harness" in self._entered else None,
+            "audit": audit,
+            "destroy": destroy,
+        }
+        # A phase that did not happen, or that the sandbox could not time, is absent. An unsplit close is only in `total_ms`.
+        return {
+            "phase_ms": {name: found[name] for name in PHASES if found[name] is not None},
+            "total_ms": self._ms(self._end - self._begin),
+        }
 
 
 class ToolRunner:
@@ -761,9 +828,12 @@ class ToolRunner:
             },
         )
         finished: dict[str, Any] = {"call_id": call_id, "ok": False, "error_type": "Aborted", **chain}
+        timing = _CallTiming(
+            self._clock
+        )  # after `forge.call.started` is written and before anything is opened
         try:
             outcome, duration_ms, summary_info = self._in_sandbox(
-                spec, packed, request, attached, nonce, limits
+                spec, packed, request, attached, nonce, limits, timing
             )
             violations = summary_info.pop("violations", [])  # never stored as given
             real_secrets = summary_info.pop("real_secrets", [])
@@ -792,9 +862,10 @@ class ToolRunner:
                 sandbox_timed_out=outcome.sandbox_timed_out,
                 result_bytes=outcome.result_bytes,
                 **summary_info,
+                **timing.fields(),
             )
             if record_stats:
-                self._record(target, outcome, duration_ms, session, call_id)
+                self._record(target, outcome, duration_ms, session, call_id, timing=timing.fields())
                 health = self._after_failure(target, outcome, args, attached, call_id)
                 if health:
                     finished.update(health)
@@ -814,6 +885,7 @@ class ToolRunner:
             finished["error_type"] = type(
                 exc
             ).__name__  # our own exception classes: no tool text, no host detail
+            finished.update(timing.fields())  # a failed open still says what ran, and for how long
             raise
         finally:
             try:
@@ -989,10 +1061,16 @@ class ToolRunner:
         attached: dict[str, bytes],
         nonce: str,
         limits: dict[str, int],
+        timing: _CallTiming,
     ) -> tuple[_Outcome, int, dict[str, Any]]:
-        handle = self._runner.open(
-            spec
-        )  # SandboxUnavailable propagates: the operator's problem, not the tool's
+        try:
+            handle = self._runner.open(
+                spec
+            )  # SandboxUnavailable propagates: the operator's problem, not the tool's
+        except BaseException:
+            timing.to("done")  # the time a failed open took is still the open's
+            raise
+        timing.to("restore")
         output: RunOutput | None = None
         duration_ms = 0
         try:
@@ -1003,6 +1081,9 @@ class ToolRunner:
             for path, data in attached.items():
                 handle.put(f"{harness.WORKSPACE}/{path}", data)
             started = self._clock()
+            timing.to(
+                "harness", started
+            )  # the reading `duration_ms` starts from, so restore and harness leave no gap
             try:
                 output = handle.run(
                     ["python", harness.HARNESS_PATH, nonce],
@@ -1011,9 +1092,17 @@ class ToolRunner:
                 )
             except SandboxError:  # the container went away under the call
                 output = None
-            duration_ms = max(0, round((self._clock() - started) * 1000))
+            ended = self._clock()
+            duration_ms = max(0, round((ended - started) * 1000))
+            timing.to("close", ended)
         finally:
+            if (
+                timing.phase != "close"
+            ):  # something raised before the run ended: the phase in progress ends here
+                timing.to("close")
             summary_info = self._close(handle)
+            timing.to("done")
+            timing.seam(handle)  # read after the close, also when it raised: a handle keeps what it timed
         return self._interpret(output, nonce, limits), duration_ms, summary_info
 
     @staticmethod
@@ -1108,7 +1197,13 @@ class ToolRunner:
         return True
 
     def _record(
-        self, target: _Target, outcome: _Outcome, duration_ms: int, session: str | None, call_id: str
+        self,
+        target: _Target,
+        outcome: _Outcome,
+        duration_ms: int,
+        session: str | None,
+        call_id: str,
+        timing: Mapping[str, Any] | None = None,
     ) -> None:
         if target.version_id is None or self._registry is None:
             return
@@ -1122,6 +1217,9 @@ class ToolRunner:
                 duration_ms,
                 outcome.error.type if outcome.error else None,
                 session,
+                **(
+                    dict(timing) if timing else {}
+                ),  # `phase_ms` and `total_ms` (P27): only a call that was timed passes them
             )
         except Exception:  # statistics must never turn a finished call into an exception
             log.exception("call %s of %s ran but its statistics could not be recorded", call_id, target.label)

@@ -140,6 +140,7 @@ class StandInRegistry:
         self.blobs = Blobs()
         self.records: dict[int, VersionRecord] = {}
         self.calls: list[tuple] = []
+        self.timings: list[tuple] = []
         self.record_error: Exception | None = None
         self.reads: list[int] = []
         self.transitions: list[tuple] = []
@@ -181,10 +182,15 @@ class StandInRegistry:
             "related": [],
         }
 
-    def record_call(self, version_id, ok, duration_ms, error_class=None, session_id=None) -> None:  # type: ignore[no-untyped-def]
+    def record_call(  # type: ignore[no-untyped-def]
+        self, version_id, ok, duration_ms, error_class=None, session_id=None, *, phase_ms=None, total_ms=None
+    ) -> None:
         if self.record_error is not None:
             raise self.record_error
         self.calls.append((version_id, ok, duration_ms, error_class, session_id))
+        self.timings.append(
+            (phase_ms, total_ms)
+        )  # P27: what the row would hold, beside the unchanged tuple above
 
 
 class Rig:

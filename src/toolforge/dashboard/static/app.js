@@ -183,7 +183,7 @@
     } }, 'Verify the hash chain'), ledger);
 
     sections.push(el('h3', {}, 'Recent calls'));
-    sections.push(v.recent_calls.length ? table(['time', 'result', 'ms', 'session'], v.recent_calls.map((c) => [when(c.ts), c.ok ? badge('ok') : badge(c.error_class || 'failed', 'bad'), String(c.duration_ms), c.session || ''])) : el('p', { class: 'muted' }, 'No calls recorded.'));
+    sections.push(v.recent_calls.length ? table(['time', 'result', 'harness ms', 'total ms', 'session'], v.recent_calls.map((c) => [link(when(c.ts), '#/calls/' + enc(v.name) + '/' + enc(v.version) + '/' + enc(String(c.id))), c.ok ? badge('ok') : badge(c.error_class || 'failed', 'bad'), String(c.duration_ms), c.total_ms === null || c.total_ms === undefined ? notMeasured('this call was recorded without phase timings') : String(c.total_ms), c.session || ''])) : el('p', { class: 'muted' }, 'No calls recorded.'));
 
     sections.push(el('h3', {}, 'Gate history'));
     sections.push(table(['time', 'gate', 'status', 'summary'], v.gate_history.map((g) => [when(g.finished_at), g.gate, badge(g.status), g.summary])));
@@ -197,6 +197,43 @@
     if (v.actions.includes('rollback')) sections.push(actionBox('Roll back to this version', 'Roll back', false, (reason) => post('/tools/' + n + '/rollback', { version: v.version, reason })));
     if (v.actions.includes('decide') && v.approval) sections.push(el('p', {}, link('Decide on approval request #' + v.approval.id, '#/approvals/' + v.approval.id)));
     show(el('h2', {}, v.label), sections);
+  }
+
+  // One call and where its time went: a stacked bar and a table, both drawn from the stored row (P27). A call with no stored timings says
+  // so and draws no bar. The widths are set through the style object, not an inline style attribute, which the page's policy refuses.
+  const PHASE_NOTES = {
+    open: 'the sandbox is created',
+    seed: 'decoy credentials are planted',
+    restore: 'the package and files are copied in',
+    harness: 'the tool runs (this is the call\'s duration_ms)',
+    audit: 'the sandbox is read for what it did',
+    destroy: 'the container is removed',
+  };
+  function phaseBar(phases, total) {
+    const bar = el('div', { class: 'bar', role: 'img', 'aria-label': 'where the time of this call went' });
+    const whole = Math.max(total, 1);
+    for (const p of phases) {
+      if (!p.ms) continue;
+      const seg = el('span', { class: 'seg seg-' + p.name, title: p.name + ': ' + p.ms + ' ms' });
+      seg.style.width = (100 * p.ms / whole) + '%';
+      bar.append(seg);
+    }
+    return bar;
+  }
+  async function viewCall(name, version, id) {
+    const c = await api('/versions/' + enc(name) + '/' + enc(version) + '/calls/' + enc(id));
+    const head = [el('p', {}, link(c.version, '#/versions/' + enc(name) + '/' + enc(version)), ' · call ' + c.id + ' · ', when(c.ts), ' ', c.ok ? badge('ok') : badge(c.error_class || 'failed', 'bad'), c.session ? ' · session ' + c.session : ''),
+      el('p', {}, 'harness run (duration_ms): ', el('strong', {}, c.duration_ms + ' ms'))];
+    if (!c.phases) {
+      show(el('h2', {}, 'Call ' + c.id), head, el('p', {}, notMeasured('this call was recorded without phase timings'), ' It was made before phases were recorded, or it was a session step or a browser plan. Nothing is drawn rather than a guess.'));
+      return;
+    }
+    const total = c.total_ms;
+    const rows = c.phases.map((p) => [p.name, String(p.ms), total > 0 ? (Math.round(1000 * p.ms / total) / 10) + '%' : '', PHASE_NOTES[p.name] || '']);
+    if (c.unattributed_ms > 0) rows.push(['not in a phase', String(c.unattributed_ms), total > 0 ? (Math.round(1000 * c.unattributed_ms / total) / 10) + '%' : '', 'the sandbox could not split its close, or the runner\'s own bookkeeping']);
+    show(el('h2', {}, 'Call ' + c.id), head,
+      el('p', {}, 'sandbox open to closed (total_ms): ', el('strong', {}, total + ' ms'), el('span', { class: 'muted' }, ' · host work before it (checking the arguments, unpacking the package) and after it (reading the result) is not counted')),
+      phaseBar(c.phases, total), table(['phase', 'ms', 'share', 'what happens'], rows));
   }
 
   async function viewApprovals() {
@@ -370,10 +407,11 @@
     if (stream) { stream.abort(); stream = null; }
     const parts = (location.hash || '#/tools').replace(/^#\/?/, '').split('/').map((p) => { try { return decodeURIComponent(p); } catch (e) { return p; } });
     const [section, a, b] = parts;
-    for (const link_ of document.querySelectorAll('nav a')) link_.classList.toggle('on', link_.dataset.route === section || (section === 'versions' && link_.dataset.route === 'tools'));
+    for (const link_ of document.querySelectorAll('nav a')) link_.classList.toggle('on', link_.dataset.route === section || ((section === 'versions' || section === 'calls') && link_.dataset.route === 'tools'));
     try {
       if (section === 'tools' && a) await viewTool(a);
       else if (section === 'versions' && a && b) await viewVersion(a, b);
+      else if (section === 'calls' && a && b && parts[3]) await viewCall(a, b, parts[3]);
       else if (section === 'approvals' && a) await viewApproval(a);
       else if (section === 'approvals') await viewApprovals();
       else if (section === 'sessions') await viewSessions();
