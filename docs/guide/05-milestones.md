@@ -40,9 +40,9 @@ sizes are rough, as above.
 | M8 | Harden | P22 (S), P23 (M), P24 (S) | Say which outside findings were real, install by hash, audit dependencies, pull images by digest, and name the Python versions that are tested. |
 | M9 | Sharper isolation and verification | P25 (M), P26 (M), P27 (S), P28 (M), P29 (L) | An egress allowlist that does not carry over between runs, a self-describing MCP surface, a per-phase cost of a call, a measured challenger, and a measure of how strong a tool's own tests are. |
 | M10 | Operate and prove | P30 (M), P31 (L), P32 (M), P33 (M) | See which tools agents want, watch the system, back it up, publish measured results with their provenance, and see a verification and a Blast Radius drawn instead of listed. |
-| S | Optional | S03 (M), S04 (M), S05 (L) | A warm sandbox pool (only if P27 justifies it), named operators, and screen plans for graphical programs. |
+| S | Optional | S03 (M), S04 (M), S05 (L) | A warm sandbox pool (S03, dropped: P27's numbers do not justify it), named operators, and screen plans for graphical programs. |
 
-Order inside a milestone follows the dependencies in `PROGRESS.md`. P23 and P24 can be done in either order after P22; P27 should come before P31 and S03; P28 before P32; P33 after P32.
+Order inside a milestone follows the dependencies in `PROGRESS.md`. P23 and P24 can be done in either order after P22; P27 should come before P31; P28 before P32; P33 after P32.
 
 ## Smallest version that still tells the whole story
 

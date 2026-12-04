@@ -2,6 +2,10 @@
 
 How the guide itself changed, newest first. A patch author uses this to tell a deliberate refinement from an accident.
 
+## Revision 7 (2026-12-04)
+
+S03 (warm sandbox pool) is dropped. Its own condition, that P27's phases show opening the sandbox dominates a call, is not met by the committed recording: `open` is under 9% of a call, and `open`, `seed` and `restore` together are 35 to 36%. No code changed. The numbers and what would reopen it are in `docs/PERFORMANCE.md`.
+
 ## Revision 6 (2026-12-03)
 
 Written after a read of the dashboard and site code to see what they draw. Guide only; no code changes, and nothing in P01 to P32 is renumbered or reordered.

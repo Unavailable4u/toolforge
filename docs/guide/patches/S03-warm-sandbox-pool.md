@@ -1,5 +1,7 @@
 # S03: Optional: warm sandbox pool
 
+**Dropped on 2026-12-04; do not build.** P27's numbers do not show that opening the sandbox dominates a call (`PROGRESS.md`, `docs/PERFORMANCE.md`). The text below is kept as the design that was considered.
+
 Depends on: P25, P27. Not required. Build it only if the numbers from P27 show that opening the sandbox dominates a call. If they do not, mark
 it `[-]` in `PROGRESS.md` with the numbers as the reason.
 

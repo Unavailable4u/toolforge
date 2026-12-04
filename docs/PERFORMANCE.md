@@ -86,22 +86,28 @@ copy the three files of the new recording over `demo/recordings/main/`, run `pyt
 `python scripts/build_tour_data.py`, `python scripts/build_site_data.py` and `python scripts/build_slides.py --no-results --out docs/slides.md`
 (as `PROGRESS.md` says), then paste the output of `python scripts/summarize_performance.py` between the markers above.
 
-## Future work: a warm pool
+## A warm pool: not built (S03 dropped)
 
-If opening a sandbox turns out to dominate, a pool of idle sandboxes would remove the time to open one. The design
-that keeps the isolation story intact, and the rules it would have to follow:
+S03 proposed sandboxes started early and never reused: after a call, one sandbox for the same tool version would be opened, filled with the
+package, seeded with decoys and given its audit baseline, then used for exactly one later call and destroyed. Its patch file says to build it
+only if the P27 phases show that opening the sandbox dominates a call. In the recording above they do not, so it was dropped on 2026-12-04. **It is not built.**
 
-* A pooled sandbox is reused **only for the same tool version** (the same `code_sha`), never for a different tool and never across callers
-  or sessions. A sandbox that has run a call is not returned to the pool unless the next call would start from exactly the state a fresh one
-  has; the simplest way to be sure is to destroy it and start a new one in the background.
-* Decoys are planted fresh for each call, and the audit of one call is closed before the next begins, so one call's tripwire result is never
-  another's.
-* Network and secrets: a sandbox opened for an approved network or secret is pooled under that approval and discarded when the approval
-  ends or the version is quarantined.
-* The idle count and idle lifetime are small and set by the operator, and `toolforge doctor --clean` removes pooled sandboxes like any other.
+| What a pool could take off a call's path | Per call in this recording |
+| --- | --- |
+| `open` alone | about 0.57 s, under 9% of `total_ms` |
+| `open`, `seed` and `restore` together | about 2.3 to 2.4 s, 35 to 36% of `total_ms` |
 
-**It is not built.** The parts of a call are now timed on their own (P27), and on these three calls they do not point at a pool. The part a
-pool would remove is `open`, about 0.6 seconds of 6.6, under a tenth of a call. Decoys are planted fresh for each call under the rules above,
-so `seed` stays, and so does `restore` and the audit. The largest phase is `audit`, about half of a call, and a pool does not shorten it.
-Three calls on one machine are thin evidence either way, so the next step is to read why the audit takes about three seconds and to record
-more calls before building anything (S03).
+The second row is the most a call that found a warm sandbox could have saved, worked out from the phases of the same three calls. It is **not a
+measured saving**: no pool exists. A first call, a call after the warm sandbox expired and a call with a different egress set would save
+nothing, and the same work would still be done, in the background. What stays on every call's path is the harness run, the `audit` (the
+largest phase, about half of a call) and `destroy`.
+
+Against that saving, a pool adds containers that sit idle, a second path through opening and closing a sandbox, and rules for expiry, status
+changes and shutdown that all have to hold for the isolation story to hold. A networked sandbox would also keep the egress proxy busy while it
+waited (P25).
+
+Three calls on one machine are thin evidence either way. To reopen this, record more calls, including tools with dependencies, and see whether
+`open`, `seed` and `restore` dominate; reading why the audit takes about three seconds is likely to be worth more. A pool, if one is ever
+built, has to keep these rules: one run per sandbox, only for the same tool version, decoys planted in each sandbox, its audit closed over
+its own whole life, and a sandbox discarded unused when it is old, its version's status changed or its egress set differs
+(`docs/guide/patches/S03-warm-sandbox-pool.md`).
