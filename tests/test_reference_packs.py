@@ -33,9 +33,11 @@ NEW_PACKS = [
     "blackjack_session",
     "frozenlake_session",
     "browser_headlines",
+    "screen_calculator",
 ]
 NETWORK_PACKS = {"http_json_fetch": ["api.github.com"], "browser_headlines": ["headlines.example.org"]}
 PLAN_PACKS = {"browser_headlines"}
+SCREEN_PACKS = {"screen_calculator"}
 SESSION_PACKS = {"chess_session", "blackjack_session", "frozenlake_session"}
 
 
@@ -70,8 +72,10 @@ def test_the_new_packs_have_the_kinds_and_permissions_the_guide_describes() -> N
     for pack in NEW_PACKS:
         manifest = ToolPackage.from_dir(EXAMPLES / pack).manifest
         kind = "browser_plan" if pack in PLAN_PACKS else "session" if pack in SESSION_PACKS else "stateless"
+        kind = "screen_plan" if pack in SCREEN_PACKS else kind
         assert manifest.kind == kind, pack
         assert manifest.permissions.browser is (pack in PLAN_PACKS), pack
+        assert manifest.permissions.programs == (["calculator"] if pack in SCREEN_PACKS else []), pack
         assert manifest.permissions.network == NETWORK_PACKS.get(pack, []), pack
         assert manifest.permissions.secrets == [] and manifest.requirements == [], pack
         assert manifest.permissions.inputs is (pack == "sqlite_query"), pack

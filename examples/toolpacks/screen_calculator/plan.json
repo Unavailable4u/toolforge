@@ -1,0 +1,30 @@
+{
+  "steps": [
+    {
+      "program": "calculator",
+      "step": "launch"
+    },
+    {
+      "step": "wait_window",
+      "title": "galculator"
+    },
+    {
+      "name": "AC",
+      "role": "toggle button",
+      "step": "click"
+    },
+    {
+      "key": "enter",
+      "name": "",
+      "role": "text",
+      "step": "type",
+      "text": "{{expression}}"
+    },
+    {
+      "field": "result",
+      "name": "",
+      "role": "text",
+      "step": "read_text"
+    }
+  ]
+}

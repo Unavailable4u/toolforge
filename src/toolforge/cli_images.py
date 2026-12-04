@@ -3,6 +3,7 @@
 A thin wrapper over `docker build`. It builds `images/runtime/Dockerfile` (a checkout of this repository carries the folder; a copy of
 the package without it is told so) and tags the result `toolforge-runtime:py312`, the default `TOOLFORGE_RUNTIME_IMAGE`. Docker is
 started with an argument list, never a shell string, and the tag is checked first, so nothing a person types can become an option.
+`--context images/desktop --tag toolforge-desktop:py312` builds the second image, for screen plans (S05, docs/screen-plans.md).
 
 The image is local only: it is not on any registry, so a sandbox cannot pull it and `toolforge doctor` says to build it. Building is
 the one step that needs the network (the base image and the pinned wheels); running tools never does.
@@ -83,6 +84,7 @@ def build_image(
     context: Path | None = None,
     no_cache: bool = False,
     configured: str | None = None,
+    setting: str = "TOOLFORGE_RUNTIME_IMAGE",
     run: Run = _run,
     inspect: Inspect = _inspect,
     which: Callable[[str], str | None] | None = None,
@@ -121,8 +123,7 @@ def build_image(
     print(f"built {tag} ({image_id[:19] if image_id else 'digest not read'})", file=out)
     if configured is not None and configured != tag:
         print(
-            f"note: TOOLFORGE_RUNTIME_IMAGE is {configured}, so sandboxes do not use this image yet; "
-            f"set TOOLFORGE_RUNTIME_IMAGE={tag} to use it",
+            f"note: {setting} is {configured}, so sandboxes do not use this image yet; set {setting}={tag} to use it",
             file=out,
         )
     print("next: run `toolforge doctor` to check it", file=out)
@@ -558,12 +559,21 @@ def pin_images(
     return 0
 
 
+def configured_for(context: Path | None, runtime_image: str, desktop_image: str) -> str:
+    """The setting that should name the tag just built: the desktop image for `images/desktop` (S05), else the runtime image."""
+    return desktop_image if context is not None and context.resolve().name == "desktop" else runtime_image
+
+
 def _cmd_build(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    context = Path(args.context) if args.context else None
+    desktop = context is not None and context.resolve().name == "desktop"
     return build_image(
         args.tag,
-        context=Path(args.context) if args.context else None,
+        context=context,
         no_cache=args.no_cache,
-        configured=load_settings().runtime_image,
+        configured=configured_for(context, settings.runtime_image, settings.desktop_image),
+        setting="TOOLFORGE_DESKTOP_IMAGE" if desktop else "TOOLFORGE_RUNTIME_IMAGE",
     )
 
 
@@ -612,6 +622,7 @@ __all__ = [
     "TAG",
     "build_command",
     "build_image",
+    "configured_for",
     "default_context",
     "dumps_digests",
     "limitation_bullet",

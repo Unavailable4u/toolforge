@@ -70,7 +70,14 @@ from toolforge.services.forge import Forge
 from toolforge.services.runner import ToolRunner
 from toolforge.verify.g1_static import StaticGate, analyse
 from toolforge.verify.g5_challenger import ChallengerGate
-from toolforge.verify.pipeline import GateContext, GateResult, VerificationReport, default_gates, passed
+from toolforge.verify.pipeline import (
+    GateContext,
+    GateResult,
+    Pipeline,
+    VerificationReport,
+    default_gates,
+    passed,
+)
 
 DEADLINE_S = 300
 FUZZ_INPUTS = 10  # G4 inputs in the lab: enough to exercise the gate, few enough that twenty attacks finish
@@ -422,13 +429,28 @@ class Lab:
 
     # -- the stack ------------------------------------------------------------------------------------------------------
 
-    def _forge(self, gates: Sequence[Any] | None = None, challenger: Any = None) -> Forge:
+    def _forge(self, gates: Sequence[Any] | None = None, challenger: Any = None, screen: Any = None) -> Forge:
         if gates is None:
             gates = default_gates(fuzz_inputs=FUZZ_INPUTS)
             if challenger is not None:
                 gates = [ChallengerGate(client=challenger) if g.id == "G5" else g for g in gates]
+        pipeline = None
+        if screen is not None:  # a stand-in desktop for gate G6 (S05); everything else is the real stack
+            pipeline = Pipeline(
+                self.settings,
+                self.runner,
+                self.registry,
+                ledger_factory=cli_run.make_ledger,
+                gates=list(gates),
+                screen=screen,
+            )
         return Forge(
-            self.settings, self.registry, self.runner, ledger_factory=cli_run.make_ledger, gates=list(gates)
+            self.settings,
+            self.registry,
+            self.runner,
+            ledger_factory=cli_run.make_ledger,
+            gates=list(gates),
+            pipeline=pipeline,
         )
 
     def seeded_gates(self) -> list[Any]:
@@ -438,11 +460,16 @@ class Lab:
         return [StaticGate(), SeedBuild(), SeedGate("G3"), SeedGate("G4")]
 
     def submit(
-        self, package: ToolPackage, *, gates: Sequence[Any] | None = None, challenger: Any = None
+        self,
+        package: ToolPackage,
+        *,
+        gates: Sequence[Any] | None = None,
+        challenger: Any = None,
+        screen: Any = None,
     ) -> Submission:
         name, version = _ident(package)
         try:
-            report = self._forge(gates, challenger).submit_package(package, SUBMITTER)
+            report = self._forge(gates, challenger, screen).submit_package(package, SUBMITTER)
         except (SandboxUnavailable, SandboxError):
             raise
         except ToolForgeError as exc:  # a refusal before any gate ran (a name collision, a changed version)
@@ -473,6 +500,17 @@ class Lab:
                 self.runner, self.registry, self.settings, cli_run.make_ledger, session_reaper=False
             )
         return self._tool_runner
+
+    def screen_tool_runner(self, screen: Any) -> ToolRunner:
+        """A tool runner whose screen plans (S05) run on `screen` instead of a desktop sandbox of this machine."""
+        return ToolRunner(
+            self.runner,
+            self.registry,
+            self.settings,
+            cli_run.make_ledger,
+            session_reaper=False,
+            screen=screen,
+        )
 
     def run(self, label: str, args: dict[str, Any]) -> CallResult:
         return self.tool_runner().run(label, args)

@@ -8,8 +8,8 @@ list of gates in the repository; `tests/test_verification_docs.py` fails when th
 
 All seven gates are built. G5 needs a language model; with none configured, or when the provider cannot be used, it is recorded as `skipped`, which caps a passing
 version at `verified_basic` (an operator can still `promote` it, with a reason).
-G7 is the operator's approval of network hosts and secrets. It is not a step the pipeline waits in: after G1 to G6, a version that asks for
-either goes to `pending_approval` and a person decides ([approvals](approvals.md)).
+G7 is the operator's approval of network hosts, secrets and programs. It is not a step the pipeline waits in: after G1 to G6, a version that asks for
+any of them goes to `pending_approval` and a person decides ([approvals](approvals.md)).
 
 <!-- gates:begin -->
 | Gate | Name | Status | What it does | What it catches | Example |
@@ -256,6 +256,11 @@ it against the package's recorded pages and compares the extracted fields; **G4*
 change its steps or selectors; **G5 is skipped**, so a plan is never `verified`; **G6** audits the hardening of a browser container
 without running the plan, and is skipped where the browser image is not built. None of this needs a code sandbox or shows what the
 live site looks like. The full table is in [browser-plans.md](browser-plans.md).
+
+A [screen plan](screen-plans.md) is data too: **G1** validates it, **G2** freezes it, **G3** runs it against recorded screens, **G4**
+checks that no argument can change anything but the typed text, **G5 is skipped**, and **G6** runs up to two examples on the real
+program in the desktop sandbox with decoys planted (it does not compare what is read), or is skipped where the desktop image is not
+built.
 
 ## Blast Radius
 

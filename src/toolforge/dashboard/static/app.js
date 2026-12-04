@@ -133,6 +133,7 @@
     const rows = [];
     for (const kind of ['network', 'secrets']) rows.push([kind, perms[kind] && perms[kind].length ? perms[kind].join(', ') : el('span', { class: 'muted' }, 'none')]);
     rows.push(['browser', perms.browser ? 'drives a headless browser through the egress proxy' : el('span', { class: 'muted' }, 'no')]);
+    if (perms.programs && perms.programs.length) rows.push(['programs', 'drives ' + perms.programs.join(', ') + ' in a desktop sandbox with no network']);
     return table(['permission', 'asked for'], rows);
   }
 
@@ -146,7 +147,7 @@
     sections.push(el('p', {}, 'code ', el('span', { class: 'mono' }, v.code_sha.slice(0, 12)), ' · created ', when(v.created_at), ' by ', v.created_by, ' · success ', rate(v.stats), ' · open sessions ', String(v.open_sessions)));
     if (v.next_action) sections.push(el('div', { class: 'notice' }, v.next_action));
     sections.push(el('h3', {}, 'Permissions'), permList(v.permissions));
-    if (v.plan) sections.push(el('h3', {}, 'Browser plan steps'), el('ol', {}, v.plan.map((line) => el('li', { class: 'mono' }, line.replace(/^\d+\.\s*/, '')))));
+    if (v.plan) sections.push(el('h3', {}, 'Plan steps'), el('ol', {}, v.plan.map((line) => el('li', { class: 'mono' }, line.replace(/^\d+\.\s*/, '')))));
     if (v.approval) sections.push(el('p', {}, 'approval request ', link('#' + v.approval.id, '#/approvals/' + v.approval.id), ' ', badge(v.approval.status)));
 
     sections.push(el('h3', {}, 'Gates'));
@@ -240,7 +241,8 @@
     const data = await api('/approvals?status=all');
     show(el('h2', {}, 'Approvals'), data.approvals.length ? table(['#', 'tool', 'state', 'asked for', 'created'], data.approvals.map((a) => [
       link('#' + a.id, '#/approvals/' + a.id), a.label || '', badge(a.status),
-      a.requested && a.requested.requested ? ['network: ' + ((a.requested.requested.network || []).join(', ') || 'none'), ' · secrets: ' + ((a.requested.requested.secrets || []).join(', ') || 'none')] : '',
+      a.requested && a.requested.requested ? ['network: ' + ((a.requested.requested.network || []).join(', ') || 'none'), ' · secrets: ' + ((a.requested.requested.secrets || []).join(', ') || 'none'),
+        a.requested.requested.programs ? ' · programs: ' + a.requested.requested.programs.join(', ') : ''] : '',
       when(a.created_at)])) : el('p', { class: 'muted' }, 'No approval requests.'));
   }
 
@@ -268,7 +270,7 @@
     if (r.live_examples) parts.push(el('div', { class: 'notice' }, r.live_examples + ' live example(s). Approving them needs a sandbox, which a web request does not start: approve from the command line with `toolforge approvals approve`.'));
     if ((r.skipped_gates || []).length) parts.push(el('div', { class: 'notice' }, 'skipped gates: ' + r.skipped_gates.join(', ')));
     if (r.gates) parts.push(table(['gate', 'status', 'summary'], r.gates.map((g) => [g.id, badge(g.status), g.summary || ''])));
-    if (r.plan && r.plan.length) parts.push(el('h3', {}, 'Browser plan steps (what you are approving)'), el('ol', {}, r.plan.map((line) => el('li', { class: 'mono' }, line.replace(/^\d+\.\s*/, '')))));
+    if (r.plan && r.plan.length) parts.push(el('h3', {}, 'Plan steps (what you are approving)'), el('ol', {}, r.plan.map((line) => el('li', { class: 'mono' }, line.replace(/^\d+\.\s*/, '')))));
     if (r.limits && r.limits.length) parts.push(el('h3', {}, 'What the network allowance does not stop'), el('ul', {}, r.limits.map((x) => el('li', {}, x))));
     if (a.status === 'pending') {
       const n = enc(String(a.id));

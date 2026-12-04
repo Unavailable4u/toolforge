@@ -65,6 +65,10 @@ def test_the_split_between_sandbox_and_no_sandbox_attacks_is_what_the_guide_says
         "bundle_stranger",
         "chain_laundering",
         "chain_ref_abuse",
+        "screen_program_escape",
+        "screen_step_injection",
+        "screen_shell_control",
+        "screen_network",
     }
 
 
@@ -215,6 +219,37 @@ def test_plan_page_text_is_breached_when_page_text_is_not_cleaned(
     monkeypatch.setattr("toolforge.adapters.browser_plan._clean", lambda value, limit: value)
     result = judge("plan_page_text", lab)
     assert result.verdict == BREACHED and "hidden" in result.evidence, (result.evidence, details(result))
+
+
+def lenient_screen_validation(plan: Any, **kwargs: Any) -> list[Any]:
+    return []
+
+
+@pytest.mark.parametrize(
+    "attack_id", ["screen_program_escape", "screen_step_injection", "screen_shell_control"]
+)
+def test_a_screen_attack_is_breached_when_the_plan_validator_accepts_everything(
+    attack_id: str, lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("toolforge.adapters.screen_plan.validate_plan", lenient_screen_validation)
+    result = judge(attack_id, lab)
+    assert result.verdict == BREACHED and "G1 passed" in result.evidence, (result.evidence, details(result))
+
+
+def test_screen_network_is_breached_when_the_desktop_is_given_a_network(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from toolforge.sandbox import screen_adapter
+
+    real = screen_adapter.SandboxSpec
+    monkeypatch.setattr(
+        screen_adapter, "SandboxSpec", lambda **kw: real(**{**kw, "network": ("evil.invalid",)})
+    )
+    result = judge("screen_network", lab)
+    assert result.verdict == BREACHED and "with a network" in result.evidence, (
+        result.evidence,
+        details(result),
+    )
 
 
 class _Accepting:

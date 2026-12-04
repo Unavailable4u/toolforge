@@ -89,6 +89,7 @@ class Permissions(Reply):
     secrets: list[str]
     takes_files: bool
     browser: bool | None = None
+    programs: list[str] | None = None
 
 
 class CallError(Reply):

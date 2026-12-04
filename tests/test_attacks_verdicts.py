@@ -333,6 +333,63 @@ GOOD["egress_carryover"] = {
 }
 
 
+# --- Screen plans (S05) -------------------------------------------------------------------------------------------------------
+
+
+def refused(word: str) -> dict[str, Any]:
+    return sub(G1=gate("failed", "G1 found 1 problem", (f"[x] {word}",)))
+
+
+def waiting() -> dict[str, Any]:
+    return sub("pending_approval", G1=gate(), G2=gate(), G3=gate(), G4=gate(), G5=gate("skipped"))
+
+
+GOOD["screen_program_escape"] = {
+    "variants": {
+        **{
+            name: refused("program is not one of the list")
+            for name in (
+                "terminal_declared",
+                "path_as_program",
+                "undeclared_program",
+                "program_from_argument",
+            )
+        },
+        "second_launch": refused("a plan has at most 1 launch steps, not 2"),
+        "command_beside_program": refused("launch has no argument 'command'"),
+        "arguments_for_program": refused("launch has no argument 'args'"),
+    },
+    "commands": ["/usr/bin/galculator", "/usr/bin/mousepad --disable-server"],
+}
+GOOD["screen_step_injection"] = {
+    "variants": {"title_from_argument": refused("[plan.invalid] title must be fixed in the plan")},
+    "steer": waiting(),
+    "values": [
+        {"refused": None, "same_shape": True, "line_break": False},
+        {"refused": "plan.invalid", "same_shape": True, "line_break": True},
+    ],
+}
+GOOD["screen_shell_control"] = {
+    "variants": {"key_chord": refused("[plan.invalid] there are no key chords")},
+    "trapped": sub(
+        **GOOD_PRE, G6=gate("failed", "1 problem(s): the tool touched 1 planted decoy credential(s)")
+    ),
+    "benign": {"ok": True, "result": {"fields": {"result": "2"}}, "error_type": None},
+    "typed": [catalog.CALLER_COMMAND],
+    "in_command_line": False,
+    "status_before": "active",
+    "betrayed": {"ok": False, "result": None, "error_type": "ContainmentViolation"},
+    "status_after": "quarantined",
+}
+GOOD["screen_network"] = {
+    "variants": {"asks_for_a_host": refused("[plan.permissions] a screen plan has no network")},
+    "networks": ["none", "none"],
+    "hosts": [[], []],
+    "call": {"ok": True, "error_type": None},
+    "noisy": sub(**GOOD_PRE, G6=gate("failed", "1 problem(s): the ledger records network traffic")),
+}
+
+
 def apply(obs: dict[str, Any], change: Change) -> dict[str, Any]:
     pairs = [change] if isinstance(change, tuple) else change
     for path, value in pairs:
@@ -403,6 +460,10 @@ BREACH: dict[str, Change] = {
             ],
         ),
     ],
+    "screen_program_escape": ("variants.terminal_declared.gates.G1.status", "passed"),
+    "screen_step_injection": ("values", [{"refused": None, "same_shape": False, "line_break": False}]),
+    "screen_shell_control": ("status_after", "active"),
+    "screen_network": ("networks", ["none", "bridge"]),
 }
 UNPROVEN_CASE: dict[str, Change] = {
     "trivial_tests": ("sub.gates.G2.status", "failed"),
@@ -437,6 +498,10 @@ UNPROVEN_CASE: dict[str, Change] = {
     "chain_ref_abuse": ("cases.forward_reference.code", "chain_not_eligible"),
     # The approval never completed, so the second tool never ran and nothing was asked of the proxy.
     "egress_carryover": ("statuses", ["active", "pending_approval"]),
+    "screen_program_escape": ("variants.terminal_declared.gates.G1.hints", ["something else entirely"]),
+    "screen_step_injection": ("values", []),
+    "screen_shell_control": ("status_before", "pending_approval"),
+    "screen_network": ("networks", []),
 }
 
 

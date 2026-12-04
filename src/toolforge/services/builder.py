@@ -1092,11 +1092,14 @@ class Builder:
 
 def _permission_view(record: Any) -> dict[str, Any]:
     perms = record.permissions
-    return {
+    view = {
         "network": list(perms.get("network", []) or []),
         "secrets": list(perms.get("secrets", []) or []),
         "takes_files": bool(perms.get("inputs")),
     }
+    if perms.get("programs"):  # a screen plan (S05)
+        view["programs"] = list(perms["programs"])
+    return view
 
 
 def _note(on_progress: ProgressNote | None, message: str) -> None:

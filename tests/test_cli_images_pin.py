@@ -133,11 +133,12 @@ def test_the_scan_finds_pulled_images_and_skips_built_ones_stages_scratch_and_en
     ]
 
 
-def test_the_real_repository_names_three_images() -> None:
+def test_the_real_repository_names_four_images() -> None:
     assert sorted({u.reference.tagged for u in scan_uses(cli_images.repo_root())}) == [
         "python:3.12-slim",
         "python:3.12-slim-bookworm",
         "tecnativa/docker-socket-proxy:latest",
+        "ubuntu:24.04",  # the optional desktop image (S05)
     ]
 
 

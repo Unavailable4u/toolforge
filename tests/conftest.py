@@ -262,6 +262,7 @@ _OWN_IMAGE = {
     "test_server_runtime_probe",
     "test_runtime_image",
     "test_browser_plans",
+    "test_screen_plans",
 }
 
 

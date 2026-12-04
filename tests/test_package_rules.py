@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from plan_helpers import plan_payload
+from screen_helpers import screen_payload
 
 from toolforge.config import Settings
 from toolforge.models import package as package_module
@@ -67,6 +68,18 @@ def _plan(*changes: Mutation) -> Mutation:
     def mutate(payload: Payload) -> None:
         payload.clear()
         payload.update(plan_payload())
+        for change in changes:
+            change(payload)
+
+    return mutate
+
+
+def _screen(*changes: Mutation) -> Mutation:
+    """Replace the base package with a valid screen plan (S05), then apply `changes` to that."""
+
+    def mutate(payload: Payload) -> None:
+        payload.clear()
+        payload.update(screen_payload())
         for change in changes:
             change(payload)
 
@@ -226,6 +239,20 @@ ERROR_CASES: list[tuple[str, str, Mutation]] = [
         "plan.invalid",
         _plan(_permission("network", ["elsewhere.example.org"])),
     ),
+    ("program_unknown", "permissions.programs.invalid", _screen(_permission("programs", ["terminal"]))),
+    ("program_path", "permissions.programs.invalid", _screen(_permission("programs", ["/bin/sh"]))),
+    (
+        "program_two",
+        "permissions.programs.invalid",
+        _screen(_permission("programs", ["calculator", "editor"])),
+    ),
+    ("programs_on_a_stateless_tool", "permissions.programs.kind", _permission("programs", ["calculator"])),
+    ("screen_with_inputs", "plan.permissions", _screen(_permission("inputs", True))),
+    ("screen_with_a_host", "plan.permissions", _screen(_permission("network", ["a.example.com"]))),
+    ("screen_with_a_secret", "plan.permissions", _screen(_permission("secrets", ["github"]))),
+    ("screen_with_the_browser", "permissions.browser.kind", _screen(_permission("browser", True))),
+    ("screen_with_code", "plan.files", _screen(_file("tool.py", "def run(args):\n    return 1\n"))),
+    ("screen_unknown_step", "plan.invalid", _screen(_file("plan.json", '{"steps": [{"step": "run"}]}'))),
     ("timeout_zero", "limits.timeout_s.range", _limit("timeout_s", 0)),
     ("timeout_high", "limits.timeout_s.range", _limit("timeout_s", 121)),
     ("memory_low", "limits.memory_mb.range", _limit("memory_mb", 63)),

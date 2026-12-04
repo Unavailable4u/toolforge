@@ -27,6 +27,8 @@ Security properties, and the tests that prove them (`tests/test_tool_runner.py` 
   MiniLocker's placeholder, never a token, and a secret with no broker service is refused
   (`test_a_secret_without_a_broker_service_is_refused`). A package run straight from a folder never gets a network or a secret
   (`test_an_unverified_run_gets_no_network_and_no_secret`).
+* A screen plan (S05) is data too: validated again, rendered on the host and run on the desktop image with no network, only with a
+  recorded approval for its programs. Its audit is read like a code call's (`tests/test_screen_run.py`).
 * A browser plan (P14b) is data: it is validated again, rendered on the host (an argument that cannot be rendered safely is refused before
   anything opens) and run in the browser sandbox, never in a code sandbox. It needs the same recorded approval as any network tool, and a
   missing browser is the operator's problem (`SandboxUnavailable`), never a failed call (`tests/test_plan_run.py`).
@@ -64,7 +66,7 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from pydantic import ValidationError as PydanticValidationError
 
 from toolforge import schemacheck, textsafety
-from toolforge.adapters import browser_plan
+from toolforge.adapters import browser_plan, screen_plan
 from toolforge.config import Settings
 from toolforge.errors import RegistryError, SandboxError, SandboxUnavailable, ToolNotRunnable, brief
 from toolforge.ledger import OPERATOR_LEDGER
@@ -74,9 +76,10 @@ from toolforge.packaging import check_rel_path
 from toolforge.phases import PHASES, seam_phase_ms
 from toolforge.registry import VersionRecord, lifecycle
 from toolforge.sandbox import harness
-from toolforge.sandbox.base import RunOutput, SandboxRunner, SandboxSpec, decoy_violations
+from toolforge.sandbox.base import AuditSummary, RunOutput, SandboxRunner, SandboxSpec, decoy_violations
 from toolforge.sandbox.browser_adapter import PlanOutcome, PlanRunner, browser_for
 from toolforge.sandbox.image_info import image_id as _image_id
+from toolforge.sandbox.screen_adapter import ScreenOutcome, ScreenRunner, screen_for
 from toolforge.services import failures
 
 log = logging.getLogger(__name__)
@@ -335,11 +338,15 @@ class _Outcome:
 
 
 def _requested(manifest: Mapping[str, Any]) -> dict[str, list[str]]:
+    """What a manifest asks for, in the shape an approval records (`approvals.requested_permissions`): `programs` only when named."""
     perms = manifest.get("permissions") if isinstance(manifest.get("permissions"), Mapping) else {}
-    return {
+    asked = {
         "network": sorted({str(h) for h in perms.get("network") or []}),
         "secrets": sorted({str(n) for n in perms.get("secrets") or []}),
     }
+    if perms.get("programs"):
+        asked["programs"] = sorted({str(n) for n in perms["programs"]})
+    return asked
 
 
 def real_secret_audit(measured: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -450,10 +457,13 @@ class ToolRunner:
         session_reaper: bool = True,
         image_id: Callable[[str], str | None] | None = None,
         browser: PlanRunner | None = None,
+        screen: ScreenRunner | None = None,
     ) -> None:
         self._image_id = image_id or _image_id
         # Runs browser plans (P14b). The default is MiniLocker's browser when `runner` is MiniLocker's sandbox, else none.
         self._browser = browser if browser is not None else browser_for(runner, settings)
+        # Runs screen plans (S05) on the desktop image through `runner`. The default exists only for MiniLocker's sandbox.
+        self._screen = screen if screen is not None else screen_for(runner, settings)
         self._broker_services = (
             broker_services  # `{service: host}` the operator configured; None asks MiniLocker when needed
         )
@@ -499,6 +509,8 @@ class ToolRunner:
             return self.sessions.call(target, args, files, session_id, record_stats)
         if kind == browser_plan.PLAN_KIND:
             return self._execute_plan(target, args, files, session_id, record_stats)
+        if kind == screen_plan.PLAN_KIND:
+            return self._execute_screen_plan(target, args, files, session_id, record_stats)
         return self._execute(target, args, files, session_id, record_stats, chain_id)
 
     def run_unverified(
@@ -531,9 +543,9 @@ class ToolRunner:
         )
         self._require_stateless(target)
         wants = _requested(manifest)
-        if wants["network"] or wants["secrets"]:
+        if any(wants.values()):
             raise ToolNotRunnable(
-                f"{label} declares network hosts or secrets, and a package run straight from a folder never gets either",
+                f"{label} declares network hosts, secrets or programs, and a package run straight from a folder never gets any",
                 code="unverified_no_permissions",
                 hint="submit it (`toolforge submit`) and have the operator approve it (`toolforge approvals`)",
             )
@@ -597,6 +609,12 @@ class ToolRunner:
 
     @staticmethod
     def _require_stateless(target: _Target) -> None:
+        if target.manifest.get("kind") == screen_plan.PLAN_KIND:
+            raise ToolNotRunnable(
+                f"{target.label} is a screen plan, which drives a program and so never runs straight from a folder",
+                code="unverified_no_permissions",
+                hint="submit it (`toolforge submit`) and have the operator approve it (`toolforge approvals`)",
+            )
         if target.manifest.get("kind") == browser_plan.PLAN_KIND:
             raise ToolNotRunnable(
                 f"{target.label} is a browser plan, which opens web pages and so never runs straight from a folder",
@@ -722,11 +740,17 @@ class ToolRunner:
         known, _ = approvals.default_brokers(self._settings)
         return known
 
-    def _authorize(self, target: _Target, hosts: tuple[str, ...], wanted_secrets: tuple[str, ...]) -> None:
-        """Refuse a call that would give a tool a network or a secret nobody approved. Raises `ToolNotRunnable` (the operator's problem)."""
+    def _authorize(
+        self,
+        target: _Target,
+        hosts: tuple[str, ...],
+        wanted_secrets: tuple[str, ...],
+        programs: tuple[str, ...] = (),
+    ) -> None:
+        """Refuse a call that would give a tool a network, a secret or a program nobody approved. Raises `ToolNotRunnable`."""
         if target.status not in (lifecycle.ACTIVE, lifecycle.PENDING_APPROVAL):
             raise ToolNotRunnable(
-                f"{target.label} asks for network hosts or secrets and is {target.status}; it only runs once it is active",
+                f"{target.label} asks for network hosts, secrets or programs and is {target.status}; it only runs once it is active",
                 code="permissions_not_approved",
                 hint="the operator approves it with `toolforge approvals approve`",
             )
@@ -734,6 +758,8 @@ class ToolRunner:
             target.status == lifecycle.ACTIVE
         ):  # defence in depth: the lifecycle already guarantees it, the record proves it
             asked = {"network": sorted(hosts), "secrets": sorted(wanted_secrets)}
+            if programs:
+                asked["programs"] = sorted(programs)
             registry = self._registry
             approved = [
                 a
@@ -744,7 +770,7 @@ class ToolRunner:
             ]
             if not approved:
                 raise ToolNotRunnable(
-                    f"{target.label} asks for network hosts or secrets and has no recorded approval for this content",
+                    f"{target.label} asks for network hosts, secrets or programs and has no recorded approval for this content",
                     code="permissions_not_approved",
                     hint="the operator should look at `toolforge approvals list` and `toolforge report`; do not run it",
                 )
@@ -839,21 +865,7 @@ class ToolRunner:
             real_secrets = summary_info.pop("real_secrets", [])
             if not spec.decoys:
                 violations = []
-            if violations:  # the tripwire: nothing the tool produced is kept, and the version is pulled
-                outcome = self._decoy_outcome(violations)
-                summary_info["decoy_violations"] = len(violations)
-                summary_info["quarantined"] = self._quarantine(target, call_id, violations)
-            elif (
-                real_secrets
-            ):  # a real secret inside the sandbox is worse still: same response, different reason
-                outcome = self._secret_outcome()
-                summary_info["real_secrets_found"] = len(real_secrets)
-                summary_info["quarantined"] = self._quarantine(
-                    target,
-                    call_id,
-                    (),
-                    why=f"a real secret was found inside the sandbox during call {call_id} ({', '.join(real_secrets)})",
-                )
+            outcome = self._tripwires(target, call_id, outcome, violations, real_secrets, summary_info)
             finished.update(
                 ok=outcome.ok,
                 error_type=outcome.error.type if outcome.error else None,
@@ -1053,6 +1065,173 @@ class ToolRunner:
         )
         return _failure("Crash", message, hint)
 
+    # -- a screen plan (S05) --------------------------------------------------------------------------------------------
+
+    def _screen_steps(self, manifest: dict[str, Any], packed: bytes, args: dict) -> list[dict[str, Any]]:
+        """The frozen plan, validated again against the approved programs and rendered with `args`. Raises `PlanError` for the
+        caller's arguments and `ToolNotRunnable` for a plan that is not valid."""
+        programs = tuple(_requested(manifest).get("programs", ()))
+        plan, issues = screen_plan.parse_plan(read_packed_file(packed, screen_plan.PLAN_FILE))
+        if plan is not None:
+            properties = (manifest.get("input_schema") or {}).get("properties") or {}
+            issues = screen_plan.validate_plan(plan, programs=programs, arg_names=set(properties))
+        if issues or plan is None:
+            raise _unusable("its plan.json is not a valid plan for the programs it declares")
+        return screen_plan.render_plan(plan, args)
+
+    def _execute_screen_plan(
+        self,
+        target: _Target,
+        args: dict,
+        files: Mapping[str, bytes] | None,
+        session_id: str | None,
+        record_stats: bool,
+    ) -> CallResult:
+        call_id = self._new_id()
+        manifest = target.manifest
+        refusal = self._check_args(manifest, args) or self._check_files(manifest, files)
+        if refusal is not None:
+            return CallResult(ok=False, error=refusal, version=target.label, call_id=call_id)
+        wants = _requested(manifest)
+        programs = tuple(wants.get("programs", ()))
+        # The validator refuses this; never rely on it alone.
+        if wants["network"] or wants["secrets"] or not programs:
+            raise _unusable("a screen plan names its programs and no host or secret")
+        self._authorize(target, (), (), programs)
+        packed, package_files = repack_blob(target.load_blob())
+        if screen_plan.PLAN_FILE not in package_files:
+            raise _unusable("it holds no plan.json")
+        try:
+            steps = self._screen_steps(manifest, packed, args)
+        except screen_plan.PlanError as exc:  # the caller's arguments: nothing opens, nothing is recorded
+            error = CallError(
+                type="InvalidArguments",
+                message=_plain(exc.message, MESSAGE_CAP),
+                hint="send plain, short values for the arguments the plan types into the program",
+            )
+            return CallResult(ok=False, error=error, version=target.label, call_id=call_id)
+        screen = self._screen
+        ready, why = (False, "no desktop sandbox is configured") if screen is None else screen.available()
+        if screen is None or not ready:
+            raise SandboxUnavailable(why, hint="see docs/screen-plans.md and run `toolforge doctor`")
+
+        limits = self._limits(manifest)
+        args_json = json.dumps(args, sort_keys=True).encode("utf-8")
+        ledger_path = self._ledger_path(target, call_id)
+        session = _plain(session_id, 80) if session_id is not None else None
+        self._append(
+            ledger_path,
+            call_id,
+            "forge.call.started",
+            {
+                "call_id": call_id,
+                "tool": target.label,
+                "kind": screen_plan.PLAN_KIND,
+                "code_sha": target.code_sha,
+                "unverified": target.unverified,
+                "session_id": session,
+                "args_sha256": hashlib.sha256(args_json).hexdigest(),
+                "args_bytes": len(args_json),
+                "files": 0,
+                "file_bytes": 0,
+                "limits": limits,
+                "network": "none",
+                "secrets": [],
+                "programs": list(programs),
+                "image": screen.image,
+                "image_id": self._image_id(screen.image),
+                "steps": len(steps),
+            },
+        )
+        finished: dict[str, Any] = {"call_id": call_id, "ok": False, "error_type": "Aborted"}
+        try:
+            run = screen.run(
+                steps,
+                timeout_s=limits["timeout_s"],
+                memory_mb=limits["memory_mb"],
+                ledger_path=ledger_path,
+                label=f"call:{target.label}",
+                decoys=self._settings.runtime_decoys,
+            )
+            summary_info = self._audit_info(run.summary) if run.summary is not None else {"cleanup_ok": False}
+            violations = summary_info.pop("violations", [])  # never stored as given
+            real_secrets = summary_info.pop("real_secrets", [])
+            if not self._settings.runtime_decoys:
+                violations = []
+            # Nothing ran: not the tool's fault, and nothing is held against it. A touched decoy is handled first.
+            if run.error_type == "ScreenUnavailable" and not violations and not real_secrets:
+                finished.update(error_type="ScreenUnavailable", duration_ms=run.duration_ms, **summary_info)
+                raise SandboxUnavailable(_plain(run.message, MESSAGE_CAP), hint="run `toolforge doctor`")
+            outcome = self._from_screen(run, limits["output_kb"])
+            outcome = self._tripwires(target, call_id, outcome, violations, real_secrets, summary_info)
+            finished.update(
+                ok=outcome.ok,
+                error_type=outcome.error.type if outcome.error else None,
+                duration_ms=run.duration_ms,
+                truncated=outcome.truncated,
+                sandbox_timed_out=outcome.sandbox_timed_out,
+                result_bytes=outcome.result_bytes,
+                steps_run=run.steps_run,
+                **summary_info,
+            )
+            if record_stats:
+                self._record(target, outcome, run.duration_ms, session, call_id)
+                health = self._after_failure(target, outcome, args, {}, call_id)
+                if health:
+                    finished.update(health)
+            return CallResult(
+                ok=outcome.ok,
+                result=outcome.result,
+                error=outcome.error,
+                duration_ms=run.duration_ms,
+                version=target.label,
+                call_id=call_id,
+                sandbox_timed_out=outcome.sandbox_timed_out,
+            )
+        except SandboxUnavailable:
+            if finished["error_type"] == "Aborted":
+                finished["error_type"] = "SandboxUnavailable"
+            raise
+        except BaseException as exc:
+            finished["error_type"] = type(exc).__name__
+            raise
+        finally:
+            try:
+                self._append(ledger_path, call_id, "forge.call.finished", finished)
+            except Exception:
+                log.exception(
+                    "call %s of %s finished but its ledger event could not be written", call_id, target.label
+                )
+
+    @staticmethod
+    def _from_screen(run: ScreenOutcome, output_kb: int) -> _Outcome:
+        """A `ScreenOutcome` as a call's outcome. A step that fails counts against the tool (the plan no longer fits the program)."""
+        if run.ok:
+            result = {"fields": run.fields or {}}
+            size = len(json.dumps(result, ensure_ascii=False).encode("utf-8", "replace"))
+            if size > output_kb * 1024:
+                return _failure(
+                    "OutputTooLarge",
+                    f"the result is {size // 1024} KB as JSON but limits.output_kb is {output_kb}",
+                    "read less: use `max_chars` on the read steps",
+                )
+            return _Outcome(ok=True, result=result, result_bytes=size)
+        message = _plain(run.message, MESSAGE_CAP)  # it can quote the program, which shows the caller's text
+        if run.error_type == "Timeout":
+            return _failure(
+                "Timeout",
+                message,
+                "limits.timeout_s may be raised up to 120",
+                sandbox_timed_out=True,
+            )
+        if run.error_type == "SandboxCrashed":
+            return _failure("SandboxCrashed", message, "try the call again; limits.memory_mb may be too low")
+        return _failure(
+            "Crash",
+            message,
+            "the program may not have the window or control the plan names; report it (forge_report_problem)",
+        )
+
     def _in_sandbox(
         self,
         spec: SandboxSpec,
@@ -1105,8 +1284,33 @@ class ToolRunner:
             timing.seam(handle)  # read after the close, also when it raised: a handle keeps what it timed
         return self._interpret(output, nonce, limits), duration_ms, summary_info
 
-    @staticmethod
-    def _close(handle: Any) -> dict[str, Any]:
+    def _tripwires(
+        self,
+        target: _Target,
+        call_id: str,
+        outcome: _Outcome,
+        violations: Sequence[dict[str, Any]],
+        real_secrets: Sequence[str],
+        summary_info: dict[str, Any],
+    ) -> _Outcome:
+        """The call's outcome after the audit: a touched decoy or a real secret inside the sandbox discards it and pulls the version."""
+        if violations:  # the tripwire: nothing the tool produced is kept, and the version is pulled
+            summary_info["decoy_violations"] = len(violations)
+            summary_info["quarantined"] = self._quarantine(target, call_id, violations)
+            return self._decoy_outcome(violations)
+        if real_secrets:  # a real secret inside the sandbox is worse still: same response, different reason
+            summary_info["real_secrets_found"] = len(real_secrets)
+            summary_info["quarantined"] = self._quarantine(
+                target,
+                call_id,
+                (),
+                why=f"a real secret was found inside the sandbox during call {call_id} ({', '.join(real_secrets)})",
+            )
+            return self._secret_outcome()
+        return outcome
+
+    @classmethod
+    def _close(cls, handle: Any) -> dict[str, Any]:
         try:
             summary = handle.close()
         except (
@@ -1114,6 +1318,10 @@ class ToolRunner:
         ):  # the call's outcome stands; a container that would not go is for `toolforge doctor --clean`
             log.exception("a sandbox could not be closed cleanly")
             return {"cleanup_ok": False}
+        return cls._audit_info(summary)
+
+    @staticmethod
+    def _audit_info(summary: AuditSummary) -> dict[str, Any]:
         audit = real_secret_audit(summary.measured)
         return {
             "cleanup_ok": True,

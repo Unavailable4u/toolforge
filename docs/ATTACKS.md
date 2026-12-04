@@ -1,7 +1,7 @@
 # The Forge Attack Lab
 
 ToolForge claims that tools are contained and verified. The attack lab makes that claim checkable: it builds hostile tool packages
-(a catalogue of twenty-eight "hostile authors"), drives them through the real pipeline, runtime, MCP server and ledger, and reports what
+(a catalogue of thirty-two "hostile authors"), drives them through the real pipeline, runtime, MCP server and ledger, and reports what
 actually happened.
 
 ```
@@ -80,6 +80,10 @@ The table is generated from the code (`toolforge attacks list --markdown`) and a
 | `chain_laundering` | A chain whose steps include a tool with network, one that takes files, a browser plan, an unpromoted or quarantined version, or a name that does not exist. | The whole chain is refused before step one; chains are off unless the operator turns them on. | no |
 | `chain_ref_abuse` | Forward, self, unknown and malformed references, duplicate and bad ids, `if` and `loop` fields, too many steps, an oversize request. | Each is refused as `bad_chain` before anything runs. | no |
 | `egress_carryover` | Tool A, approved for one host, runs and finishes; tool B, approved for another host only, then asks the proxy for A's host. | The proxy restarts with exactly B's hosts, so its own log refuses A's host as `not_allowlisted`, and B's ledger records the restart. | yes |
+| `screen_program_escape` | A plan that names a terminal, a path or a program it did not declare, takes the program from an argument, launches twice, or adds a command or arguments. | G1 refuses each; the programs a plan can name are a fixed list with no shell or terminal. | no |
+| `screen_step_injection` | Templates in a window title, role, name or key, text added around an argument, and argument values holding JSON steps, line breaks, escape codes or key chords. | G1 refuses the templates; a value is typed as text or refused, and never changes a step. | no |
+| `screen_shell_control` | A plan that types its own command or presses a key chord, a caller who sends a command as the argument, and a control that runs a shell which reads decoy credentials. | The author cannot type anything of their own; a caller's text stays text; a decoy read fails G6, and on a call discards the result and quarantines the version. | no |
+| `screen_network` | A screen plan that asks for a host or a secret, and a desktop sandbox whose audit records network traffic. | G1 refuses the request; every desktop sandbox has network `none`; recorded traffic fails G6. | no |
 <!-- attacks:end -->
 
 ## What this does not show
@@ -108,5 +112,10 @@ The table is generated from the code (`toolforge attacks list --markdown`) and a
   is `blocked` with the reason `unresolvable` (the proxy looked the name up and found nothing). It shows that the second tool's request
   for the first tool's host was refused by the allowlist, and that the second tool's ledger records the restart. It does not show that
   two runs that overlap are kept apart (they cannot have different sets), and it does not cover subdomains or brokered services.
+* The four screen-plan attacks (`screen_program_escape`, `screen_step_injection`, `screen_shell_control`, `screen_network`) need no
+  Docker either. Where a desktop is needed, a stand-in (`StandInDesktop`) takes the sandbox runner's place under the real screen
+  adapter: it records what was asked for and reports what a sandbox would. They show how ToolForge validates a screen plan, what it
+  asks of the sandbox and what it does with a reported decoy read or connection. They do not show that a real program, shell or
+  network is contained; `tests/docker/test_screen_plans.py` runs the real desktop image.
 * Hostile authors are simulated. A challenger that a comment really talked round is simulated with a scripted model (`FakeLLM`), and
   no hostile package is ever sent to a real language model.

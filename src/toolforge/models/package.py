@@ -39,7 +39,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from pydantic import ValidationError as PydanticValidationError
 from pydantic_core import PydanticCustomError
 
-from toolforge.adapters import browser_plan
+from toolforge.adapters import browser_plan, screen_plan
 from toolforge.errors import ValidationError as PackageInvalid
 from toolforge.models.results import Issue, ValidationReport
 from toolforge.packaging import (
@@ -79,8 +79,10 @@ SCHEMA_CHECK_ISOLATED = (
     True  # tests of other rules turn this off for speed; the shipped behaviour is isolated
 )
 DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema"
-KINDS = ("stateless", "session", browser_plan.PLAN_KIND)
-# What a browser plan's package may hold besides the manifest: the plan, recorded pages and notes. Never code.
+# The kinds that are data, not code: one plan.json (S05 added screen plans to P14b's browser plans).
+PLAN_KINDS = (browser_plan.PLAN_KIND, screen_plan.PLAN_KIND)
+KINDS = ("stateless", "session", *PLAN_KINDS)
+# What a plan's package may hold besides the manifest: the plan, recordings and notes. Never code.
 _PLAN_NOTES = re.compile(r"(?:[^/]+/)*[^/]+\.(?:md|txt)")
 _PLAN_FIXTURE = re.compile(r"fixtures/[^/]+\.json")
 TEST_FILE = re.compile(r"tests/test_[^/]+\.py")
@@ -177,7 +179,7 @@ ISSUE_CODES: dict[str, CodeInfo] = {
     # Entrypoint and kind
     "entrypoint.format": CodeInfo(
         "error",
-        "`entrypoint` is `<relative .py path>:<function name>` (a browser plan uses `plan.json`).",
+        "`entrypoint` is `<relative .py path>:<function name>` (a browser plan or screen plan uses `plan.json`).",
         "Write it as tool.py:run: a relative .py path, a colon, then the function name.",
     ),
     "entrypoint.missing_file": CodeInfo(
@@ -255,36 +257,48 @@ ISSUE_CODES: dict[str, CodeInfo] = {
         "`permissions.browser` is true for `kind: browser_plan` and false for every other kind.",
         "Set browser to true only in a browser plan.",
     ),
-    # Browser plans (kind: browser_plan)
+    "permissions.programs.invalid": CodeInfo(
+        "error",
+        f"`permissions.programs` lists at most {screen_plan.LIMITS['programs']} of the desktop image's programs "
+        f"({', '.join(screen_plan.PROGRAMS)}), each once; never a path or a command.",
+        "Name one program from the list in docs/screen-plans.md.",
+    ),
+    "permissions.programs.kind": CodeInfo(
+        "error",
+        "`permissions.programs` is set for `kind: screen_plan` and empty for every other kind.",
+        "Remove permissions.programs, or make the package a screen plan.",
+    ),
+    # Plans (kind: browser_plan or screen_plan)
     "plan.entrypoint": CodeInfo(
         "error",
-        "A browser plan's `entrypoint` is `plan.json`.",
+        "A plan's `entrypoint` is `plan.json`.",
         'Set "entrypoint": "plan.json".',
     ),
     "plan.permissions": CodeInfo(
         "error",
-        "A browser plan declares at least one host in `permissions.network`, and no secrets, no input files and no example files.",
-        "List the hosts the plan opens; remove secrets, inputs and example files (a plan never carries a credential).",
+        "A browser plan declares at least one host in `permissions.network`; a screen plan declares one program in "
+        "`permissions.programs` and no host. Neither declares secrets, input files or example files.",
+        "Declare only what the kind of plan uses; remove secrets, inputs and example files (a plan never carries a credential).",
     ),
     "plan.requirements": CodeInfo(
         "error",
-        "A browser plan has no `requirements`.",
+        "A plan has no `requirements`.",
         "Remove requirements: a plan is data, nothing is installed.",
     ),
     "plan.files": CodeInfo(
         "error",
-        "A browser plan's files are `plan.json`, `fixtures/*.json` and notes (`.md`, `.txt`): no code.",
+        "A plan's files are `plan.json`, `fixtures/*.json` and notes (`.md`, `.txt`): no code.",
         "Remove every other file; a plan is data, not code.",
     ),
     "plan.missing": CodeInfo(
         "error",
-        "A browser plan has a `plan.json` file.",
-        "Add plan.json (forge_recipe 'browser-plan' shows one).",
+        "A plan has a `plan.json` file.",
+        "Add plan.json (forge_recipe 'browser-plan' or 'screen-plan' shows one).",
     ),
     "plan.invalid": CodeInfo(
         "error",
-        "`plan.json` uses only the documented steps and arguments, within their limits, and opens only declared hosts.",
-        "Fix the step the message names; forge_recipe 'browser-plan' lists the whole vocabulary.",
+        "`plan.json` uses only the documented steps and arguments, within their limits, and only the hosts or programs declared.",
+        "Fix the step the message names; forge_recipe 'browser-plan' or 'screen-plan' lists the whole vocabulary.",
     ),
     "limits.timeout_s.range": CodeInfo(
         "error",
@@ -610,6 +624,19 @@ def _check_host(value: str) -> str:
     return value
 
 
+def _check_programs(value: list[str]) -> list[str]:
+    most = screen_plan.LIMITS["programs"]
+    unknown = [item for item in value if item not in screen_plan.PROGRAMS]
+    if unknown:
+        raise _err(
+            "permissions.programs.invalid",
+            f"program {_clip(unknown[0])} is not one of: {', '.join(screen_plan.PROGRAMS)}",
+        )
+    if len(value) > most or len(set(value)) != len(value):
+        raise _err("permissions.programs.invalid", f"programs lists at most {most}, each once")
+    return value
+
+
 def _check_secret(value: str) -> str:
     if not re.fullmatch(SECRET_PATTERN, value):
         raise _err(
@@ -721,6 +748,10 @@ class Permissions(_Model):
     ] = Field(default_factory=list)
     inputs: bool = False
     browser: bool = False
+    # S05, screen plans only. Left out of the manifest when empty, so the content hash of every other package is what it always was.
+    programs: Annotated[list[str], AfterValidator(_check_programs)] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
 
 
 class Limits(_Model):
@@ -1133,7 +1164,7 @@ class ToolPackage:
             for node in tree.body
             if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")
         )
-        is_plan = isinstance(self._raw, dict) and self._raw.get("kind") == browser_plan.PLAN_KIND
+        is_plan = isinstance(self._raw, dict) and self._raw.get("kind") in PLAN_KINDS
         # A plan is data: its tests are the examples, run against recorded pages (G3).
         if count < MIN_TESTS and not is_plan:
             out.add(
@@ -1144,7 +1175,7 @@ class ToolPackage:
         return trees
 
     def _check_entrypoint(self, out: _Collector, trees: dict[str, ast.Module | str]) -> None:
-        if isinstance(self._raw, dict) and self._raw.get("kind") == browser_plan.PLAN_KIND:
+        if isinstance(self._raw, dict) and self._raw.get("kind") in PLAN_KINDS:
             return  # a plan names no Python file; `_check_kind_rules` judges its entrypoint
         raw = self._raw.get("entrypoint") if isinstance(self._raw, dict) else None
         if not isinstance(raw, str) or entrypoint_problem(raw) is not None:
@@ -1282,56 +1313,82 @@ class ToolPackage:
             )
 
     def _check_kind_rules(self, out: _Collector, manifest: Manifest) -> None:
-        """The rules that tie `kind`, `permissions.browser`, the entrypoint and the files together."""
+        """The rules that tie `kind`, the permissions, the entrypoint and the files together."""
         permissions = manifest.permissions
-        if manifest.kind != browser_plan.PLAN_KIND:
-            if permissions.browser:
-                out.add(
-                    "permissions.browser.kind",
-                    "permissions.browser",
-                    f"permissions.browser is true, but the kind is {manifest.kind}, not {browser_plan.PLAN_KIND}",
-                )
-            if manifest.entrypoint == browser_plan.PLAN_FILE:
-                out.add(
-                    "entrypoint.format", "entrypoint", "only a browser plan has plan.json as its entrypoint"
-                )
-            return
-        if not permissions.browser:
+        kind = manifest.kind
+        if kind != browser_plan.PLAN_KIND and permissions.browser:
             out.add(
                 "permissions.browser.kind",
                 "permissions.browser",
-                "a browser plan must set permissions.browser to true",
+                f"permissions.browser is true, but the kind is {kind}, not {browser_plan.PLAN_KIND}",
             )
+        if kind != screen_plan.PLAN_KIND and permissions.programs:
+            out.add(
+                "permissions.programs.kind",
+                "permissions.programs",
+                f"permissions.programs is set, but the kind is {kind}, not {screen_plan.PLAN_KIND}",
+            )
+        if kind not in PLAN_KINDS:
+            if manifest.entrypoint == browser_plan.PLAN_FILE:
+                out.add("entrypoint.format", "entrypoint", "only a plan has plan.json as its entrypoint")
+            return
+        what = "a browser plan" if kind == browser_plan.PLAN_KIND else "a screen plan"
         if manifest.entrypoint != browser_plan.PLAN_FILE:
-            out.add("plan.entrypoint", "entrypoint", "a browser plan's entrypoint is plan.json")
-        if not permissions.network:
-            out.add("plan.permissions", "permissions.network", "a browser plan must list the hosts it opens")
+            out.add("plan.entrypoint", "entrypoint", f"{what}'s entrypoint is plan.json")
+        if kind == browser_plan.PLAN_KIND:
+            if not permissions.browser:
+                out.add(
+                    "permissions.browser.kind",
+                    "permissions.browser",
+                    "a browser plan must set permissions.browser to true",
+                )
+            if not permissions.network:
+                out.add(
+                    "plan.permissions", "permissions.network", "a browser plan must list the hosts it opens"
+                )
+        else:
+            if not permissions.programs:
+                out.add(
+                    "plan.permissions",
+                    "permissions.programs",
+                    "a screen plan must name the program it drives",
+                )
+            if permissions.network:
+                out.add("plan.permissions", "permissions.network", "a screen plan has no network")
         if permissions.secrets:
-            out.add("plan.permissions", "permissions.secrets", "a browser plan never gets a secret")
+            out.add("plan.permissions", "permissions.secrets", f"{what} never gets a secret")
         if permissions.inputs:
-            out.add("plan.permissions", "permissions.inputs", "a browser plan takes no input files")
+            out.add("plan.permissions", "permissions.inputs", f"{what} takes no input files")
         if any(example.files for example in manifest.examples):
-            out.add("plan.permissions", "examples", "a browser plan's examples have no files")
+            out.add("plan.permissions", "examples", f"{what}'s examples have no files")
         if manifest.requirements:
-            out.add("plan.requirements", "requirements", "a browser plan installs nothing")
+            out.add("plan.requirements", "requirements", f"{what} installs nothing")
         for path in sorted(str(p) for p in self.files):
             if path != browser_plan.PLAN_FILE and not (
                 _PLAN_FIXTURE.fullmatch(path) or _PLAN_NOTES.fullmatch(path)
             ):
-                out.add("plan.files", _safe(path), "this file does not belong in a browser plan")
+                out.add("plan.files", _safe(path), f"this file does not belong in {what}")
+        self._check_plan_file(out, manifest)
+
+    def _check_plan_file(self, out: _Collector, manifest: Manifest) -> None:
         text = self.files.get(browser_plan.PLAN_FILE)
         if not isinstance(text, str):
             if browser_plan.PLAN_FILE not in self._skipped:
                 out.add("plan.missing", browser_plan.PLAN_FILE, "the package has no plan.json")
             return
-        plan, issues = browser_plan.parse_plan(text)
+        language = browser_plan if manifest.kind == browser_plan.PLAN_KIND else screen_plan
+        plan, issues = language.parse_plan(text)
         if plan is not None:
             properties = manifest.input_schema.get("properties")
-            issues = browser_plan.validate_plan(
-                plan,
-                hosts=permissions.network,
-                arg_names=set(properties) if isinstance(properties, dict) else set(),
-            )
+            arg_names = set(properties) if isinstance(properties, dict) else set()
+            if manifest.kind == browser_plan.PLAN_KIND:
+                issues = browser_plan.validate_plan(
+                    plan, hosts=manifest.permissions.network, arg_names=arg_names
+                )
+            else:
+                issues = screen_plan.validate_plan(
+                    plan, programs=manifest.permissions.programs, arg_names=arg_names
+                )
         for issue in issues[:20]:
             out.add("plan.invalid", _safe(issue.path), _safe(issue.message, 240))
 

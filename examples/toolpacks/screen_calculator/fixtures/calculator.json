@@ -1,0 +1,64 @@
+{
+  "program": "calculator",
+  "start": "empty",
+  "states": {
+    "brackets": {
+      "controls": [
+        {
+          "name": "AC",
+          "role": "toggle button"
+        },
+        {
+          "name": "",
+          "role": "text",
+          "text": "20"
+        }
+      ]
+    },
+    "empty": {
+      "controls": [
+        {
+          "name": "AC",
+          "role": "toggle button"
+        },
+        {
+          "name": "",
+          "role": "text",
+          "text": "0"
+        }
+      ],
+      "on": [
+        {
+          "action": "type",
+          "key": "enter",
+          "name": "",
+          "role": "text",
+          "text": "12+30",
+          "to": "sum"
+        },
+        {
+          "action": "type",
+          "key": "enter",
+          "name": "",
+          "role": "text",
+          "text": "(2+3)*4",
+          "to": "brackets"
+        }
+      ]
+    },
+    "sum": {
+      "controls": [
+        {
+          "name": "AC",
+          "role": "toggle button"
+        },
+        {
+          "name": "",
+          "role": "text",
+          "text": "42"
+        }
+      ]
+    }
+  },
+  "title": "galculator"
+}

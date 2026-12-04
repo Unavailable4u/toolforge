@@ -222,6 +222,11 @@ class ChallengerGate:
     # -- entry point ----------------------------------------------------------------------------------------------------
 
     def run(self, ctx: GateContext) -> GateResult:
+        if plan_gates.is_screen_plan(ctx):
+            return skipped(
+                "the challenger does not review screen plans, so G5 did not run",
+                ["a screen plan stops at verified_basic; the operator decides on it with that in view"],
+            )
         if plan_gates.is_plan(ctx):
             return skipped(
                 "the challenger does not review browser plans in this release, so G5 did not run",

@@ -17,6 +17,7 @@ from toolforge.errors import ConfigError
 ENV_PREFIX = "TOOLFORGE_"
 # The image tool sandboxes run in by default: built locally from images/runtime/ by `toolforge images build` (P14), never pulled.
 RUNTIME_IMAGE = "toolforge-runtime:py312"
+DESKTOP_IMAGE = "toolforge-desktop:py312"  # screen plans (S05)
 # How long a call that needs a different egress allowlist than the one running waits for the proxy to be free (P25), in seconds.
 EGRESS_WAIT_DEFAULT_S = 20
 EGRESS_WAIT_MAX_S = 300
@@ -42,6 +43,8 @@ class Settings(BaseSettings):
     # long it waits before failing with "egress is busy". 0 fails at once. Calls with the identical set never wait.
     egress_wait_s: int = Field(EGRESS_WAIT_DEFAULT_S, ge=0, le=EGRESS_WAIT_MAX_S)
     runtime_image: str = RUNTIME_IMAGE
+    # S05: the image screen plans run in, built with `toolforge images build --context images/desktop --tag toolforge-desktop:py312`.
+    desktop_image: str = DESKTOP_IMAGE
     build_allow: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["pypi.org", "files.pythonhosted.org"]
     )

@@ -27,6 +27,8 @@ DISTRIBUTION = {
 UNDECLARED_OK = {
     "requests": "imported only inside a try block to name docker's transport errors; it arrives with the optional `docker` package",
     "toolforge_sdk": "the in-sandbox SDK that the sandbox image provides (`src/toolforge/sandbox/assets`), not a host dependency",
+    "gi": "the accessibility bindings of the desktop image (`images/desktop`), imported only by the screen driver inside that sandbox (S05)",
+    "screen_plan": "`adapters/screen_plan.py`, which the screen adapter copies beside the driver inside the sandbox (S05)",
 }
 # Declared but not imported by ToolForge's code, each with the reason.
 DECLARED_NOT_IMPORTED = {

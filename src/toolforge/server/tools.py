@@ -429,6 +429,8 @@ def permission_view(record: VersionRecord) -> dict[str, Any]:
     }
     if perms.get("browser"):
         view["browser"] = True  # a browser plan (P14b): it opens its hosts in the browser sandbox
+    if perms.get("programs"):  # a screen plan (S05): it drives these programs in the desktop sandbox
+        view["programs"] = [fences.clean_text(p, 40) for p in perms["programs"]]
     return view
 
 

@@ -1,6 +1,6 @@
 """`toolforge approvals list|show|approve|deny`: the operator's side of gate G7.
 
-A version that asks for network hosts or secrets waits as `pending_approval` until a person answers here. These commands are the only
+A version that asks for network hosts, secrets or programs waits as `pending_approval` until a person answers here. These commands are the only
 way to answer: no MCP tool can approve or deny (`services/operator_actions.decide`, which the server never imports). `show` prints the
 request (the permission diff, the gates that did not run, the Blast Radius summary, the limits of the egress proxy). `approve` and
 `deny` print it again and then act: the command and its required `--reason` are the decision, as with `release`.
@@ -52,7 +52,9 @@ def _cmd_list(args: argparse.Namespace) -> int:
             print(
                 f"{row.id}\t{row.status}\t{doc.get('tool', '?')}\t"
                 f"network: {','.join(asked.get('network') or []) or '-'}\t"
-                f"secrets: {','.join(asked.get('secrets') or []) or '-'}\texpires {doc.get('expires_at')}{weaker}"
+                f"secrets: {','.join(asked.get('secrets') or []) or '-'}\t"
+                + (f"programs: {','.join(asked['programs'])}\t" if asked.get("programs") else "")
+                + f"expires {doc.get('expires_at')}{weaker}"
             )
     return 0
 
@@ -112,9 +114,9 @@ def _cmd_deny(args: argparse.Namespace) -> int:
 def register(subparsers: argparse._SubParsersAction) -> None:
     root = subparsers.add_parser(
         "approvals",
-        help="answer approval requests for tools that ask for network hosts or secrets",
+        help="answer approval requests for tools that ask for network hosts, secrets or programs",
         description=(
-            "A tool version whose manifest asks for network hosts or secrets waits as pending_approval until you answer here. "
+            "A tool version that asks for network hosts, secrets or programs waits as pending_approval until you answer here. "
             "For the operator only; no agent tool can approve or deny."
         ),
     )

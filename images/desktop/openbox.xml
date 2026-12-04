@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The window manager of the desktop image: it places windows and gives them focus. No key binding, no mouse binding, no menu. -->
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <focus>
+    <focusNew>yes</focusNew>
+  </focus>
+  <desktops>
+    <number>1</number>
+  </desktops>
+  <keyboard/>
+  <mouse/>
+  <applications/>
+</openbox_config>

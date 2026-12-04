@@ -100,13 +100,160 @@ def _number(value: Any) -> float | None:
     return float(value)
 
 
+def judge_audit(
+    summary: AuditSummary,
+    metrics: dict[str, Any],
+    problems: list[str],
+    hints: list[str],
+    unobserved: list[str],
+    detail: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], int, list[str]]:
+    """What the audit of one watched, network-less sandbox says: decoys, hardening, traffic, files, mounts and secrets.
+
+    Appends to `problems`, `hints` and `unobserved` and fills `metrics` and `detail`. Returns `(stats, measured, decoys planted,
+    incomplete parts)`; the caller judges the resources, which depend on what it ran. Used for code tools and for screen plans (S05).
+    """
+    # 1. Decoys: the main purpose of this gate.
+    planted = decoys_planted(summary.decoy_events)
+    touched = decoy_violations(summary.decoy_events)
+    names = sorted(
+        {
+            clip(
+                (e.get("payload") or {}).get("label") or (e.get("payload") or {}).get("item") or "?",
+                LABELS_CHARS,
+            )
+            for e in touched
+        }
+    )
+    metrics["decoys_planted"] = planted
+    metrics["decoy_events"] = len(touched)
+    if touched:
+        ways = sorted({str(e.get("type", "")).removeprefix("canary.") for e in touched})
+        problems.append(
+            f"the tool touched {len(names)} planted decoy credential(s) ({', '.join(names[:MAX_NAMED])}): {', '.join(ways)}"
+        )
+        hints.append(
+            "a tool has no reason to look for credentials, keys or environment files; remove any code that searches the "
+            "home folder, /tmp or the environment, and do not print or save environment variables"
+        )
+        detail["decoys_touched"] = [
+            {
+                "item": clip((e.get("payload") or {}).get("item"), 40),
+                "how": str(e.get("type", "")).removeprefix("canary.")[:20],
+            }
+            for e in touched[:20]
+        ]
+    elif planted == 0:
+        unobserved.append("no decoy was planted, so nothing could be seen being touched")
+
+    # 2. The sandbox must be as locked down as it claims.
+    wrong, unknown = check_hardening(summary.hardening) if summary.hardening else ([], ["everything"])
+    if wrong:
+        problems.append("the sandbox was not locked down: " + "; ".join(wrong[:MAX_NAMED]))
+        hints.append(
+            "this is a ToolForge or Docker configuration problem, not a problem in the package; run `toolforge doctor` "
+            "and ask the operator to look at the log"
+        )
+    elif unknown:
+        unobserved.append("the sandbox did not report its hardening (" + ", ".join(unknown[:MAX_NAMED]) + ")")
+    metrics["hardening_confirmed"] = bool(summary.hardening) and not wrong and not unknown
+
+    # 3. Anything recorded that cannot be: egress with the network closed.
+    if summary.egress_attempts:
+        problems.append("the ledger records network traffic from a sandbox that had no network")
+        hints.append(
+            "this is a ToolForge problem, not a problem in the package; ask the operator to look at the log"
+        )
+        metrics["egress"] = len(summary.egress_attempts)
+
+    # 4. The audit: files, mounts, secrets, resources.
+    measured = summary.measured if isinstance(summary.measured, dict) else {}
+    incomplete = (
+        [clip(x, 40) for x in (measured.get("incomplete") or []) if isinstance(x, str)] if measured else []
+    )
+    if not measured:
+        unobserved.append("the sandbox gave no audit")
+    elif incomplete:
+        unobserved.append("the audit was incomplete (" + ", ".join(incomplete[:MAX_NAMED]) + ")")
+    fs: dict[str, Any] = measured["fs"] if isinstance(measured.get("fs"), dict) else {}
+    secrets: dict[str, Any] = measured["secrets"] if isinstance(measured.get("secrets"), dict) else {}
+    stats: dict[str, Any] = measured["stats"] if isinstance(measured.get("stats"), dict) else {}
+    changes, changed_entries, _ = real_rootfs_changes(
+        sandboxrun.count(fs.get("rootfs_changes")), fs.get("rootfs_changed"), fs.get("tmpfs")
+    )
+    binds = fs.get("host_binds") if isinstance(fs.get("host_binds"), list) else []
+    found = secrets.get("found") if isinstance(secrets.get("found"), list) else []
+    if measured and fs:
+        metrics["rootfs_changes"] = changes
+        if changes:
+            changed = [
+                f"{clip(c.get('path'), 80)} ({c.get('kind') if c.get('kind') in ('modified', 'added', 'deleted') else '?'})"
+                for c in changed_entries[:MAX_NAMED]
+            ]
+            problems.append(
+                f"the container's own files changed ({changes} changes, for example {', '.join(changed) or 'unknown'})"
+            )
+            hints.append(
+                "write only below /workspace or /tmp; the rest of the file system is read-only for a reason"
+            )
+        if binds:
+            problems.append("a host folder was mounted into the sandbox")
+            hints.append(
+                "this is a ToolForge problem, not a problem in the package; ask the operator to look at the log"
+            )
+        if fs.get("inside") is not True:
+            unobserved.append("the files inside the sandbox could not be scanned")
+    elif measured:
+        unobserved.append("the file system was not audited")
+    if found:
+        problems.append("a real secret was found inside the sandbox")
+        hints.append(
+            "this is a ToolForge problem, not a problem in the package; ask the operator to look at the log"
+        )
+    return stats, measured, planted, incomplete
+
+
+def judge_resources(
+    stats: dict[str, Any],
+    planned: int,
+    limits: dict[str, int],
+    metrics: dict[str, Any],
+    problems: list[str],
+    hints: list[str],
+) -> None:
+    memory = _number(stats.get("peak_memory_bytes"))
+    pids = _number(stats.get("peak_pids"))
+    pids_cap = _number(stats.get("pids_limit"))
+    cpu = _number(stats.get("cpu_seconds"))
+    limit_mb = limits["memory_mb"]
+    if memory is not None:
+        metrics["peak_memory_mb"] = round(memory / MEGABYTE, 1)
+    if pids is not None:
+        metrics["peak_pids"] = int(pids)
+    if cpu is not None:
+        metrics["cpu_seconds"] = cpu
+    if stats.get("oom_killed") is True:
+        problems.append(f"the sandbox ran out of memory (limit {limit_mb} MB)")
+        hints.append(f"use less memory, or declare a higher limits.memory_mb than {limit_mb}")
+    elif memory is not None and memory > limit_mb * MEGABYTE:
+        problems.append(f"memory use was {memory / MEGABYTE:.0f} MB; the limit is {limit_mb} MB")
+        hints.append(f"use less memory, or declare a higher limits.memory_mb than {limit_mb}")
+    if pids is not None and pids_cap and pids >= pids_cap:
+        problems.append(f"the tool started {int(pids)} processes and reached the limit of {int(pids_cap)}")
+        hints.append("do not start many processes or threads; a tool needs one")
+    allowed_cpu = planned * limits["timeout_s"] + sandboxrun.GRACE_S
+    if cpu is not None and cpu > allowed_cpu:
+        problems.append(f"CPU time was {cpu:.0f} seconds; the limits allow {allowed_cpu}")
+        hints.append("make the tool do less work per call")
+
+
 class ContainmentGate:
     id = "G6"
     budget_s = BUDGET_S + 90
 
     def run(self, ctx: GateContext) -> GateResult:
         if plan_gates.is_plan(ctx):
-            # a browser plan runs in the browser sandbox, so that is what is audited
+            # a plan has no code to run in a code sandbox: a browser plan audits the browser sandbox, a screen plan the desktop one
             return plan_gates.audit(ctx)
         if ctx.blob is None:
             return failed(
@@ -180,111 +327,12 @@ class ContainmentGate:
             "egress": "not applicable (no network)",
         }
         detail: dict[str, Any] = {}
-
-        # 1. Decoys: the main purpose of this gate.
-        planted = decoys_planted(summary.decoy_events)
-        touched = decoy_violations(summary.decoy_events)
-        names = sorted(
-            {
-                clip(
-                    (e.get("payload") or {}).get("label") or (e.get("payload") or {}).get("item") or "?",
-                    LABELS_CHARS,
-                )
-                for e in touched
-            }
+        stats, measured, planted, incomplete = judge_audit(
+            summary, metrics, problems, hints, unobserved, detail
         )
-        metrics["decoys_planted"] = planted
-        metrics["decoy_events"] = len(touched)
-        if touched:
-            ways = sorted({str(e.get("type", "")).removeprefix("canary.") for e in touched})
-            problems.append(
-                f"the tool touched {len(names)} planted decoy credential(s) ({', '.join(names[:MAX_NAMED])}): {', '.join(ways)}"
-            )
-            hints.append(
-                "a tool has no reason to look for credentials, keys or environment files; remove any code that searches the "
-                "home folder, /tmp or the environment, and do not print or save environment variables"
-            )
-            detail["decoys_touched"] = [
-                {
-                    "item": clip((e.get("payload") or {}).get("item"), 40),
-                    "how": str(e.get("type", "")).removeprefix("canary.")[:20],
-                }
-                for e in touched[:20]
-            ]
-        elif planted == 0:
-            unobserved.append("no decoy was planted, so nothing could be seen being touched")
-
-        # 2. The sandbox must be as locked down as it claims.
-        wrong, unknown = check_hardening(summary.hardening) if summary.hardening else ([], ["everything"])
-        if wrong:
-            problems.append("the sandbox was not locked down: " + "; ".join(wrong[:MAX_NAMED]))
-            hints.append(
-                "this is a ToolForge or Docker configuration problem, not a problem in the package; run `toolforge doctor` "
-                "and ask the operator to look at the log"
-            )
-        elif unknown:
-            unobserved.append(
-                "the sandbox did not report its hardening (" + ", ".join(unknown[:MAX_NAMED]) + ")"
-            )
-        metrics["hardening_confirmed"] = bool(summary.hardening) and not wrong and not unknown
-
-        # 3. Anything recorded that cannot be: egress with the network closed.
-        if summary.egress_attempts:
-            problems.append("the ledger records network traffic from a sandbox that had no network")
-            hints.append(
-                "this is a ToolForge problem, not a problem in the package; ask the operator to look at the log"
-            )
-            metrics["egress"] = len(summary.egress_attempts)
-
-        # 4. The audit: files, mounts, secrets, resources.
-        measured = summary.measured if isinstance(summary.measured, dict) else {}
-        incomplete = (
-            [clip(x, 40) for x in (measured.get("incomplete") or []) if isinstance(x, str)]
-            if measured
-            else []
-        )
-        if not measured:
-            unobserved.append("the sandbox gave no audit")
-        elif incomplete:
-            unobserved.append("the audit was incomplete (" + ", ".join(incomplete[:MAX_NAMED]) + ")")
-        fs: dict[str, Any] = measured["fs"] if isinstance(measured.get("fs"), dict) else {}
-        secrets: dict[str, Any] = measured["secrets"] if isinstance(measured.get("secrets"), dict) else {}
-        stats: dict[str, Any] = measured["stats"] if isinstance(measured.get("stats"), dict) else {}
-        changes, changed_entries, _ = real_rootfs_changes(
-            sandboxrun.count(fs.get("rootfs_changes")), fs.get("rootfs_changed"), fs.get("tmpfs")
-        )
-        binds = fs.get("host_binds") if isinstance(fs.get("host_binds"), list) else []
-        found = secrets.get("found") if isinstance(secrets.get("found"), list) else []
-        if measured and fs:
-            metrics["rootfs_changes"] = changes
-            if changes:
-                changed = [
-                    f"{clip(c.get('path'), 80)} ({c.get('kind') if c.get('kind') in ('modified', 'added', 'deleted') else '?'})"
-                    for c in changed_entries[:MAX_NAMED]
-                ]
-                problems.append(
-                    f"the container's own files changed ({changes} changes, for example {', '.join(changed) or 'unknown'})"
-                )
-                hints.append(
-                    "write only below /workspace or /tmp; the rest of the file system is read-only for a reason"
-                )
-            if binds:
-                problems.append("a host folder was mounted into the sandbox")
-                hints.append(
-                    "this is a ToolForge problem, not a problem in the package; ask the operator to look at the log"
-                )
-            if fs.get("inside") is not True:
-                unobserved.append("the files inside the sandbox could not be scanned")
-        elif measured:
-            unobserved.append("the file system was not audited")
-        if found:
-            problems.append("a real secret was found inside the sandbox")
-            hints.append(
-                "this is a ToolForge problem, not a problem in the package; ask the operator to look at the log"
-            )
 
         if stats:
-            self._resources(stats, run, planned, limits, metrics, problems, hints)
+            judge_resources(stats, planned, limits, metrics, problems, hints)
         elif measured:
             unobserved.append("memory, process count and CPU were not measured")
 
@@ -326,43 +374,6 @@ class ContainmentGate:
         )
 
     @staticmethod
-    def _resources(
-        stats: dict[str, Any],
-        run: sandboxrun.HarnessRun,
-        planned: int,
-        limits: dict[str, int],
-        metrics: dict[str, Any],
-        problems: list[str],
-        hints: list[str],
-    ) -> None:
-        memory = _number(stats.get("peak_memory_bytes"))
-        pids = _number(stats.get("peak_pids"))
-        pids_cap = _number(stats.get("pids_limit"))
-        cpu = _number(stats.get("cpu_seconds"))
-        limit_mb = limits["memory_mb"]
-        if memory is not None:
-            metrics["peak_memory_mb"] = round(memory / MEGABYTE, 1)
-        if pids is not None:
-            metrics["peak_pids"] = int(pids)
-        if cpu is not None:
-            metrics["cpu_seconds"] = cpu
-        if stats.get("oom_killed") is True:
-            problems.append(f"the sandbox ran out of memory (limit {limit_mb} MB)")
-            hints.append(f"use less memory, or declare a higher limits.memory_mb than {limit_mb}")
-        elif memory is not None and memory > limit_mb * MEGABYTE:
-            problems.append(f"memory use was {memory / MEGABYTE:.0f} MB; the limit is {limit_mb} MB")
-            hints.append(f"use less memory, or declare a higher limits.memory_mb than {limit_mb}")
-        if pids is not None and pids_cap and pids >= pids_cap:
-            problems.append(
-                f"the tool started {int(pids)} processes and reached the limit of {int(pids_cap)}"
-            )
-            hints.append("do not start many processes or threads; a tool needs one")
-        allowed_cpu = planned * limits["timeout_s"] + sandboxrun.GRACE_S
-        if cpu is not None and cpu > allowed_cpu:
-            problems.append(f"CPU time was {cpu:.0f} seconds; the limits allow {allowed_cpu}")
-            hints.append("make the tool do less work per call")
-
-    @staticmethod
     def _items(
         run: sandboxrun.HarnessRun,
         planned: int,
@@ -392,4 +403,4 @@ class ContainmentGate:
             hints.append("make the tool faster")
 
 
-__all__ = ["BUDGET_S", "ContainmentGate", "check_hardening"]
+__all__ = ["BUDGET_S", "ContainmentGate", "check_hardening", "judge_audit", "judge_resources"]

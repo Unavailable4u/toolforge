@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     from toolforge.registry.db import VersionRecord
     from toolforge.sandbox.base import SandboxRunner
     from toolforge.sandbox.browser_adapter import PlanRunner
+    from toolforge.sandbox.screen_adapter import ScreenRunner
     from toolforge.verify.g7_approval import ApprovalGate
 
 log = logging.getLogger(__name__)
@@ -240,6 +241,8 @@ class GateContext:
     regression_cases: tuple[dict[str, Any], ...] = ()
     # The browser gate G6 audits for a browser plan (P14b). None: there is none here, so that audit is skipped.
     browser: PlanRunner | None = None
+    # Where gate G6 runs a screen plan (S05). None: there is no desktop sandbox here, so that audit is skipped.
+    screen: ScreenRunner | None = None
 
     def remaining_s(self) -> float:
         return max(0.0, self.deadline - self.clock())
@@ -382,12 +385,15 @@ def permission_summary(package: ToolPackage) -> dict[str, Any]:
         permissions = package.manifest.permissions
     except PackageInvalid:
         return {}
-    return {
+    summary: dict[str, Any] = {
         "network_hosts": len(permissions.network),
         "secrets": len(permissions.secrets),
         "inputs": permissions.inputs,
         "browser": permissions.browser,
     }
+    if permissions.programs:  # only a screen plan (S05) names any
+        summary["programs"] = len(permissions.programs)
+    return summary
 
 
 # --- The pipeline --------------------------------------------------------------------------------------------------------
@@ -421,10 +427,10 @@ def _next_action(
             if approval_id is not None
             else "toolforge approvals list"
         )
-        return f"wait for the operator to decide on the network hosts or secrets it asks for{weaker}; they read `{where}`"
+        return f"wait for the operator to decide on the network hosts, secrets or programs it asks for{weaker}; they read `{where}`"
     if status in (lifecycle.VERIFIED, lifecycle.VERIFIED_BASIC) and asks_permissions:
         return (
-            "it asks for network hosts or secrets, so a real submission goes to the operator for approval; "
+            "it asks for network hosts, secrets or programs, so a real submission goes to the operator for approval; "
             "promote does not apply to it"
         )
     if status == lifecycle.REJECTED and failing is not None:
@@ -463,6 +469,7 @@ class Pipeline:
         approval: ApprovalGate | None = None,
         brokers: Callable[[], Any] | None = None,
         browser: PlanRunner | None = None,
+        screen: ScreenRunner | None = None,
     ) -> None:
         self._settings = settings
         self._runner = runner
@@ -472,6 +479,11 @@ class Pipeline:
             # MiniLocker's browser for MiniLocker's sandbox, else none.
             browser = browser_for(runner, settings)
         self._browser = browser
+        if screen is None:
+            from toolforge.sandbox.screen_adapter import screen_for
+
+            screen = screen_for(runner, settings)  # the desktop sandbox (S05), only with MiniLocker's sandbox
+        self._screen = screen
         self._registry = registry
         self._ledger_factory = ledger_factory
         self._clock = clock
@@ -523,6 +535,7 @@ class Pipeline:
             original_sha=self._code_sha(package, record),
             regression_cases=tuple(regression_cases),
             browser=self._browser,
+            screen=self._screen,
         )
         if record is not None and registry is not None:
             self._start(registry, record, ledger, package, submitted_by, run_id)

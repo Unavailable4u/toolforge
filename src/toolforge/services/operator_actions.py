@@ -399,10 +399,7 @@ def rollback(
             hint="submit the tool again as a new version instead",
         )
     if record.asks_network_or_secrets:
-        asked = {
-            "network": sorted(str(h) for h in record.permissions.get("network") or []),
-            "secrets": sorted(str(n) for n in record.permissions.get("secrets") or []),
-        }
+        asked = approvals.requested_permissions(record.manifest)
         approved = [
             a
             for a in registry.list_approvals("approved")
@@ -412,7 +409,7 @@ def rollback(
         ]
         if not approved:
             raise IllegalTransition(
-                f"{record.label} asks for network hosts or secrets and has no recorded approval for this content",
+                f"{record.label} asks for network hosts, secrets or programs and has no recorded approval for this content",
                 code="needs_approval",
                 hint="submit it again as a new version so the operator can approve what it asks for (`toolforge approvals`)",
             )

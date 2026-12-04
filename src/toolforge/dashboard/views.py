@@ -19,7 +19,7 @@ from collections import Counter, defaultdict
 from typing import Any
 
 from toolforge import ledger as ledger_mod
-from toolforge.adapters.browser_plan import PLAN_KIND
+from toolforge.adapters import browser_plan, screen_plan
 from toolforge.config import Settings
 from toolforge.errors import SandboxUnavailable
 from toolforge.registry import CallRow, Registry, lifecycle
@@ -299,9 +299,9 @@ def version_detail(registry: Registry, record: VersionRecord) -> dict[str, Any]:
         "description": description,
         "when_to_use": when,
         "permissions": _permissions(record),
-        # What a browser plan will do, one line per step, read from the frozen package (None for any other kind of tool).
+        # What a browser or screen plan will do, one line per step, read from the frozen package (None for any other kind of tool).
         "plan": [clean_text(line, 400) for line in approvals.plan_lines(registry, record)]
-        if manifest.get("kind") == PLAN_KIND
+        if manifest.get("kind") in (browser_plan.PLAN_KIND, screen_plan.PLAN_KIND)
         else None,
         "needs_approval": record.asks_network_or_secrets,
         "gates": gates,

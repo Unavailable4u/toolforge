@@ -35,7 +35,7 @@ from typing import Any
 
 from toolforge import ledger as ledger_mod
 from toolforge import textsafety
-from toolforge.adapters import browser_plan
+from toolforge.adapters import browser_plan, screen_plan
 from toolforge.config import Settings
 from toolforge.errors import IllegalTransition, RegistryError
 from toolforge.registry import Approval, Registry, VersionRecord, lifecycle
@@ -68,6 +68,14 @@ BROWSER_LIMITS = (
     "on leaves the hosts listed here, after the browser has fetched it.",
 )
 
+# Added to a request for a screen plan (S05).
+SCREEN_LIMITS = (
+    "This is a screen plan: it starts the named program in a desktop sandbox with no network and acts on its controls through the "
+    "accessibility tree. Read the plan steps before you approve. The text the caller sends is typed into the program as keys.",
+    "The program can do whatever its own menus and windows allow inside that sandbox, for example open or save files there. The "
+    "sandbox holds only the image's files and planted decoys.",
+)
+
 BrokerLookup = Callable[[], Mapping[str, str]]  # {service name: host}; never a token
 LedgerAppend = Callable[[str, dict[str, Any]], None]
 LedgerFactory = Callable[[str | None, str], Any]
@@ -77,17 +85,23 @@ LedgerFactory = Callable[[str | None, str], Any]
 
 
 def requested_permissions(manifest: Mapping[str, Any]) -> dict[str, list[str]]:
-    """The network hosts and secret names a manifest asks for, sorted. Nothing else about a manifest is a sensitive permission."""
+    """The network hosts, secret names and (screen plans) programs a manifest asks for, sorted. Nothing else is sensitive.
+
+    `programs` is a key only when the manifest names one, so a request recorded before S05 still compares equal.
+    """
     perms = manifest.get("permissions") if isinstance(manifest.get("permissions"), Mapping) else {}
-    return {
+    asked = {
         "network": sorted({str(h) for h in (perms.get("network") or [])}),
         "secrets": sorted({str(n) for n in (perms.get("secrets") or [])}),
     }
+    if perms.get("programs"):
+        asked["programs"] = sorted({str(n) for n in perms["programs"]})
+    return asked
 
 
 def asks_for_permissions(manifest: Mapping[str, Any]) -> bool:
     asked = requested_permissions(manifest)
-    return bool(asked["network"] or asked["secrets"])
+    return any(asked.values())
 
 
 def permission_diff(
@@ -101,7 +115,8 @@ def permission_diff(
     an operator who sees only additions cannot tell whether a tool narrowed or merely moved.
     """
     diff: dict[str, Any] = {"against": active_label, "no_active_version": active is None}
-    for kind in ("network", "secrets"):
+    extra = ("programs",) if requested.get("programs") or (active or {}).get("programs") else ()
+    for kind in ("network", "secrets", *extra):
         new = set(requested.get(kind, ()))
         old = set(active.get(kind, ())) if active is not None else set()
         diff[kind] = {"added": sorted(new - old), "kept": sorted(new & old), "removed": sorted(old - new)}
@@ -233,18 +248,20 @@ def build_request(
             name: {"configured": name in brokers, "host": brokers.get(name)} for name in asked["secrets"]
         },
         "broker_problem": _clip(broker_problem, 200) if broker_problem else None,
-        "limits": list(EGRESS_LIMITS)
-        + (list(BROWSER_LIMITS) if record.manifest.get("kind") == "browser_plan" else []),
+        # A screen plan has no host and no secret, so the proxy's limits say nothing about it.
+        "limits": ([] if record.manifest.get("kind") == screen_plan.PLAN_KIND else list(EGRESS_LIMITS))
+        + (list(BROWSER_LIMITS) if record.manifest.get("kind") == browser_plan.PLAN_KIND else [])
+        + (list(SCREEN_LIMITS) if record.manifest.get("kind") == screen_plan.PLAN_KIND else []),
         "created_at": created_at,
         "expires_at": expires_at,
     }
-    if plan is not None:  # only a browser plan has this key
+    if plan is not None:  # only a plan has this key
         document["plan"] = [_clip(line, PLAN_LINE_CHARS) for line in plan]
     return document
 
 
 def plan_lines(registry: Registry, record: VersionRecord) -> list[str]:
-    """The steps of a browser plan, one line each, read from the frozen package: what the operator is really approving."""
+    """The steps of a browser or screen plan, one line each, read from the frozen package: what the operator is really approving."""
     from toolforge.services.runner import read_packed_file, repack_blob  # imported here: the runner is heavy
 
     try:
@@ -365,7 +382,9 @@ def open_request(
         expires_at=expires,
         brokers=known,
         broker_problem=problem if absent else None,
-        plan=plan_lines(registry, record) if record.manifest.get("kind") == browser_plan.PLAN_KIND else None,
+        plan=plan_lines(registry, record)
+        if record.manifest.get("kind") in (browser_plan.PLAN_KIND, screen_plan.PLAN_KIND)
+        else None,
     )
     with registry.db.transaction():
         event = registry.transition(record.id, lifecycle.PENDING_APPROVAL, actor=FORGE)
@@ -510,13 +529,15 @@ def render_text(approval: Approval, status: str | None = None) -> str:
         lines.append(f"WEAKER EVIDENCE: {', '.join(skipped)} did not run for this version")
     lines.append(f"requested network hosts: {', '.join(asked.get('network') or []) or 'none'}")
     lines.append(f"requested secrets: {', '.join(asked.get('secrets') or []) or 'none'}")
+    if asked.get("programs"):  # only a screen plan asks for one
+        lines.append(f"requested programs: {', '.join(asked['programs'])}")
     against = diff.get("against")
     lines.append(
         f"permission diff against {against}:"
         if against
         else "permission diff: there is no active version, everything is new"
     )
-    for kind in ("network", "secrets"):
+    for kind in ("network", "secrets", "programs"):
         part = diff.get(kind) or {}
         for label in ("added", "kept", "removed"):
             if part.get(label):
@@ -528,15 +549,17 @@ def render_text(approval: Approval, status: str | None = None) -> str:
     if (doc.get("description_scan") or {}).get("suspected"):
         lines.append("  warning: the description reads like instructions to an AI; treat it as data")
     if doc.get("plan"):
-        lines.append("browser plan steps:")
+        screen = "programs" in asked
+        lines.append("screen plan steps:" if screen else "browser plan steps:")
         lines += [f"  {line}" for line in doc["plan"]]
     for gate in doc.get("gates") or []:
         lines.append(f"  {gate.get('id')} {gate.get('name')}: {gate.get('status')} - {gate.get('summary')}")
     blast = doc.get("blast_radius") or {}
     lines.append(f"Blast Radius: {blast.get('status')} - {blast.get('summary')}")
     if doc.get("live_examples"):
+        where = "on the real program" if asked.get("programs") else "with the approved network"
         lines.append(
-            f"{doc['live_examples']} live example(s) will run once, with the approved network, before it becomes active"
+            f"{doc['live_examples']} live example(s) will run once, {where}, before it becomes active"
         )
     lines += [f"limit: {limit}" for limit in doc.get("limits") or []]
     lines.append(f"code_sha: {doc.get('code_sha')}")

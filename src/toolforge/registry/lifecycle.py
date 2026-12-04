@@ -152,7 +152,7 @@ def _check_edge(record: VersionRecord, to: str, edge: Edge, actor: str, reason: 
         )
     if edge.refuse_network_or_secrets and record.asks_network_or_secrets:
         raise IllegalTransition(
-            f"{record.label} declares network hosts or secrets, so it cannot become active without approval",
+            f"{record.label} declares network hosts, secrets or programs, so it cannot become active without approval",
             hint="request approval so the operator can read the permission diff (status pending_approval)",
         )
 

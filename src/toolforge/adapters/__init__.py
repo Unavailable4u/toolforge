@@ -19,6 +19,7 @@ RECIPE_KINDS: tuple[str, ...] = (
     "game-state",
     "http-api",
     "package-format",
+    "screen-plan",
     "sql",
 )
 

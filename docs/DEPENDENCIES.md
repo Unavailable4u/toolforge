@@ -82,6 +82,9 @@ pip install --no-deps -e .
   `setuptools==84.2.1` from `[build-system]`: pinned by version, fetched by pip's build isolation, and not checked by hash.
 * **Packages inside the base images.** The Debian packages and the Python in `python:3.12-slim` are named by the image digest (below) and
   not listed by the SBOM or covered by `pip-audit`.
+* **The desktop image's packages.** `images/desktop/Dockerfile` installs the display, the accessibility bus, the window manager and the
+  programs from the Ubuntu 24.04 archive with `apt-get`, by name and not by version: no lock, no hash, and not listed by the SBOM or
+  covered by `pip-audit`. The image is optional and is built on your machine.
 * **A package a tool asks for.** A tool's own `requirements` are installed in its build gate (G2), by exact version, with the network open
   to `TOOLFORGE_BUILD_ALLOW` only (`docs/verification.md`); they are not in these locks.
 
@@ -133,13 +136,14 @@ look up the commit of the release tag you want, replace the SHA and the comment 
 
 ## Container images
 
-Three base images are pulled, named in the Dockerfiles and the compose file and listed in `images/digests.json`:
+Four base images are pulled, named in the Dockerfiles and the compose file and listed in `images/digests.json`:
 
 | Image | Where |
 | --- | --- |
 | `python:3.12-slim` | `images/runtime/Dockerfile`, the base of the sandbox runtime image |
 | `python:3.12-slim-bookworm` | `deploy/Dockerfile`, the base of the control image (server, dashboard, egress proxy) |
 | `tecnativa/docker-socket-proxy:latest` | `docker-compose.yml`, `SOCKET_PROXY_IMAGE` overrides it |
+| `ubuntu:24.04` | `images/desktop/Dockerfile`, the optional desktop image for screen plans (`docs/screen-plans.md`) |
 
 A tag can be moved to different bytes, so each is meant to be named by digest: `image:tag@sha256:<digest>`. A file names it by tag only until
 `toolforge images pin` has been run and its result committed. `images/digests.json` says which state each image is in (`pinned`, with the

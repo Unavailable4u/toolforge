@@ -1,8 +1,9 @@
 # Desktop GUIs (tier 4): notes, not a feature
 
-**Nothing described here is built.** This repository has no GUI image, no GUI package kind, no recipe, no gate and no test for
-operating a desktop program, and ToolForge does not claim it can. This page records what such a kit would need and why it is not
-part of this release.
+**One narrow part of this is built: [screen plans](screen-plans.md)** (S05), which drive a listed program through its accessibility
+tree, in their own image, with no network. **The rest of this page is not built.** There is no kit for forged *code* that operates a
+desktop program, no screenshot reading, no vision step and no pixel input, and ToolForge does not claim any of them. This page records
+what such a kit would need and why it is not part of this release.
 
 ## What a `toolforge-runtime-gui` image would hold
 
@@ -43,7 +44,7 @@ Programs that expose their state as **text** need no screen at all, and most of 
 | files it reads and writes | a `stateless` tool working on the files | only text results are returned |
 | a scripting interface or an embedded interpreter | a tool that writes a script and runs the program headless | the script language is another input to validate |
 | a web interface | a [browser plan](browser-plans.md) | no login; public pages on approved hosts |
-| an accessibility tree (for example AT-SPI) | **not built**: it needs the GUI image, and would give text state without a vision step | support differs a lot between programs |
+| an accessibility tree (AT-SPI) | a [screen plan](screen-plans.md), for the programs it lists | support differs a lot between programs; only listed programs, no code |
 
 A session tool keeps its `state` and its files between calls ([sessions.md](sessions.md)). It is not promised that a process it
 started stays alive between calls, so a design should rebuild the program's state from `state`.
@@ -65,4 +66,4 @@ started stays alive between calls, so a design should rebuild the program's stat
 
 A separate image and build command, its own package kind and recipe, gates that say what they can and cannot judge, tests that run
 against a real container, a clear "experimental" label everywhere it appears, and measured results. Until then this page is the
-only place ToolForge mentions how it might work.
+only place ToolForge mentions how it might work. Screen plans do not meet this for anything beyond what their own page describes.

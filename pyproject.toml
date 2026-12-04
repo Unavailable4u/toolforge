@@ -47,6 +47,7 @@ where = ["src"]
 "toolforge.adapters" = ["recipes/*.md"]
 "toolforge.llm" = ["prompts/*.md"]
 "toolforge.dashboard" = ["static/*"]
+"toolforge.sandbox" = ["assets/*.py"]  # the screen driver is read as a file and copied into the sandbox (S05)
 
 [tool.ruff]
 line-length = 110

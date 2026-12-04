@@ -1,0 +1,82 @@
+{
+  "description": "Work out one arithmetic expression by typing it into galculator, a graphical calculator, and reading its display.",
+  "entrypoint": "plan.json",
+  "examples": [
+    {
+      "input": {
+        "expression": "12+30"
+      },
+      "output": {
+        "fields": {
+          "result": "42"
+        }
+      }
+    },
+    {
+      "input": {
+        "expression": "(2+3)*4"
+      },
+      "output": {
+        "fields": {
+          "result": "20"
+        }
+      }
+    }
+  ],
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "expression": {
+        "maxLength": 40,
+        "minLength": 1,
+        "pattern": "^[0-9+*/().-]+$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "expression"
+    ],
+    "type": "object"
+  },
+  "kind": "screen_plan",
+  "limits": {
+    "memory_mb": 256,
+    "output_kb": 16,
+    "timeout_s": 60
+  },
+  "name": "screen_calculator",
+  "output_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "fields": {
+        "additionalProperties": false,
+        "properties": {
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "fields"
+    ],
+    "type": "object"
+  },
+  "parent_version": null,
+  "permissions": {
+    "browser": false,
+    "inputs": false,
+    "network": [],
+    "programs": [
+      "calculator"
+    ],
+    "secrets": []
+  },
+  "requirements": [],
+  "version": "1.0.0",
+  "when_to_use": "A template for a screen plan. For real arithmetic a code tool is faster and exact."
+}

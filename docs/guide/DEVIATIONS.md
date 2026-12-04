@@ -2,6 +2,25 @@
 
 Where reality differed from the guide, newest first: what the guide said, what is true, what was done.
 
+* 2026-12-04 (S05): `type.text` must be exactly one `{{argument}}`. The guide says text comes "from the plan's arguments only", read here as: a plan
+  can type no text of its own, not even around an argument. A browser plan allows literal text; a screen plan does not, so an author can never
+  write a command into a program.
+* 2026-12-04 (S05): the whole patch is one, not split. Choices the guide leaves open: the programs are galculator and Mousepad (both driven on
+  the real image); a plan names exactly one; every declared program must be launched; `launch` is first, `wait_window` second, `close` only
+  last, and at least one step reads. G4 also renders the examples' inputs, because the generator builds no string from a `pattern`. G6 runs up
+  to two examples that are not `live` on the real program with decoys and does **not** compare what is read with the example (a failed step
+  rejects the tool).
+* 2026-12-04 (S05): scope additions the guide does not list: `Permissions.programs` (left out of the manifest when empty, so no existing
+  `code_sha` changes), `adapters/screen_plan.py` imported by `models/package.py`, `config.desktop_image` (`TOOLFORGE_DESKTOP_IMAGE`),
+  `images build` and `images pin` covering a fourth base image (`ubuntu:24.04`, not pinned here), the runner, approvals, dashboard, MCP
+  permission view and pipeline changes needed to show and run the new kind, and a stand-in desktop in `attacks/`, so the four new attacks need
+  no Docker and show how ToolForge treats what a sandbox reports, not that a real one contains it.
+* 2026-12-04 (S05): the desktop image installs unpinned apt packages, unlike the Python locks of P23. They are not in the SBOM.
+* 2026-12-04 (S05): reality found while driving the programs: galculator drops a key pressed again within about 250 ms (the driver waits 0.35 s
+  between presses of the same key); a program started as soon as the X socket file existed could fail with "cannot open display" (the driver
+  now waits for Xvfb's `-displayfd`); the window manager once did not start in about 70 runs, cause unknown (the desktop is started a second
+  time).
+* 2026-12-04 (S05): `CHANGELOG.md` is untouched (it takes only dated version headings; the entry belongs to the next release).
 * 2026-12-04 (Fix P27): the entry below about the committed recording no longer holds. The owner re-recorded on their machine with Docker (`demo/run_demo.py --replay demo/transcripts/ --record`, three calls, Python 3.14.4, 2026-12-03) and the recording is now in `demo/recordings/main/`, so `docs/PERFORMANCE.md` has real phase tables. Because that recording was made after P29, its G3 row is also much longer than before (about 108 s, was about 11 s); the page says so and does not claim to have measured the cause. `site/data/tour.json`, `site/data/results.json` and `docs/slides.md` were regenerated from it.
 
 * 2026-12-04 (P27): the guide lists the phases as open, restore, seed, harness, audit, destroy. MiniLocker plants decoys inside `open()`, before the package is restored, so the record uses the order they happen: open, seed, restore, harness, audit, destroy (`toolforge.phases.PHASES`). `total_ms` is the sandbox's life as the runner saw it (just before `open` to just after the close), not the whole call: argument checking and unpacking before it and reading the result after it are outside it, so it is shorter than the span from a call's first event to its last. Phases may add up to less than `total_ms` (a sandbox that cannot split its close leaves that time in the total only) and differ by rounding.

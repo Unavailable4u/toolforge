@@ -248,8 +248,9 @@ class VersionRecord:
 
     @property
     def asks_network_or_secrets(self) -> bool:
-        """True when the manifest declares any network host or secret: such a version needs operator approval."""
-        return bool(self.permissions.get("network") or self.permissions.get("secrets"))
+        """True when the manifest declares a network host, a secret or (a screen plan, S05) a program: such a version needs
+        operator approval."""
+        return any(self.permissions.get(key) for key in ("network", "secrets", "programs"))
 
     @property
     def label(self) -> str:

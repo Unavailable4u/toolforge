@@ -2,11 +2,11 @@
 
 A tool's manifest can ask for two things that a tool otherwise never has: **network hosts** (`permissions.network`) and **secrets**
 (`permissions.secrets`). Neither is ever granted by the tool, by an agent or by an automatic rule. A person grants them, one version at a
-time, with `toolforge approvals`. This page says how that works, what the operator reads, and what it does not protect against.
+time, with `toolforge approvals`. A [screen plan](screen-plans.md) also asks for a program (`permissions.programs`), granted the same way. This page says how that works, what the operator reads, and what it does not protect against.
 
 ## The flow
 
-1. An agent submits a package whose manifest has non-empty `network` or `secrets`. G1 to G6 run (G5 is skipped when no challenger model is configured).
+1. An agent submits a package whose manifest has non-empty `network`, `secrets` or `programs`. G1 to G6 run (G5 is skipped when no challenger model is configured).
 2. If the package passed, the version does **not** go to `active` and `promote` refuses it. It becomes `pending_approval` (also when it
    is only `verified_basic`; otherwise a network tool could never be used without a model key). An **approval request** is opened.
 3. The operator reads the request and answers. Approve: the version becomes `active` (live examples run once first, below). Deny: it is
@@ -33,7 +33,8 @@ toolforge approvals deny <id> --reason "<why>"
 * for each secret, whether a broker service of that name is configured here,
 * the tool's description (cleaned and clipped; a warning when it reads like instructions to an AI), one line per gate, and the Blast
   Radius summary,
-* for a [browser plan](browser-plans.md), every step of the plan, read from the frozen package, and two extra limits,
+* for a [browser plan](browser-plans.md) or a [screen plan](screen-plans.md), every step of the plan, read from the frozen package, and
+  two extra limits,
 * how many `live` examples will run, the limits below, the `code_sha` and the expiry.
 
 The same document is written to `$TOOLFORGE_HOME/approvals/<id>.json` for other tools to read. The registry holds the state; the file

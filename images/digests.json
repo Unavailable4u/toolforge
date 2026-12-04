@@ -21,6 +21,13 @@
       "digest": null,
       "date": null,
       "reason": "not resolved yet: run `toolforge images pin` (needs Docker and the network), then commit the result"
+    },
+    {
+      "reference": "ubuntu:24.04",
+      "status": "unpinned",
+      "digest": null,
+      "date": null,
+      "reason": "not resolved yet: run `toolforge images pin` (needs Docker and the network), then commit the result"
     }
   ]
 }

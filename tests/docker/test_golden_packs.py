@@ -25,6 +25,7 @@ from toolforge.models.package import ToolPackage
 from toolforge.registry import lifecycle
 from toolforge.sandbox.browser_adapter import BrowserAdapter
 from toolforge.sandbox.minilocker_runner import MiniLockerRunner
+from toolforge.sandbox.screen_adapter import screen_for
 from toolforge.verify.pipeline import Pipeline
 
 pytestmark = [pytest.mark.docker, pytest.mark.usefixtures("minilocker")]
@@ -39,9 +40,14 @@ GOLDEN = [
     "blackjack_session",
     "frozenlake_session",
     "browser_headlines",
+    "screen_calculator",
 ]
-NEEDS_APPROVAL = {"http_json_fetch", "browser_headlines"}  # they declare a network host
-PLAN_PACKS = {"browser_headlines"}
+NEEDS_APPROVAL = {
+    "http_json_fetch",
+    "browser_headlines",
+    "screen_calculator",
+}  # they declare a host or a program
+PLAN_PACKS = {"browser_headlines", "screen_calculator"}
 
 
 @pytest.fixture
@@ -61,7 +67,10 @@ def test_a_golden_pack_passes_the_gates_in_the_real_image(
     pack: str, settings: Settings, sandbox: MiniLockerRunner
 ) -> None:
     if pack in PLAN_PACKS:
-        present, why = BrowserAdapter(settings).available()
+        desktop = pack == "screen_calculator"
+        adapter = screen_for(sandbox, settings) if desktop else BrowserAdapter(settings)
+        assert adapter is not None
+        present, why = adapter.available()
         if not present:
             pytest.skip(why)
     report = Pipeline(settings, sandbox, None).run(ToolPackage.from_dir(PACKS / pack), "test")
