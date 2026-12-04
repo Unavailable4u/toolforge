@@ -135,6 +135,15 @@ from every view) until the next `forge_find` miss.
 `list_wanted` is in `OPERATOR_ONLY`, so the server package can never import it; no meta tool reads the table; and the `forge_find` reply is
 the same whether or not a row was written. A failure to record is logged and never reaches the agent.
 
+## Backup and restore
+
+`toolforge registry backup OUT.tar [--no-ledgers] [--with-keys]` writes one archive: a consistent copy of the SQLite file made with SQLite's
+own backup call, the blobs, the ledgers, and `meta.json` with the SHA-256 of every member, the ToolForge version and the schema version.
+Signing keys are left out unless `--with-keys` is given. `toolforge registry restore IN.tar --into DIR` refuses a non-empty destination,
+treats the archive as hostile (plain files only, safe names, entry and size caps), checks every hash before writing, migrates an older
+schema and refuses a newer one. The format, the rules and what a ledger check after a restore means are in [operations](operations.md);
+the code is `registry/backup.py`. A backup changes nothing in the data directory.
+
 ## Statistics
 
 `registry.record_call(...)` and `registry.stats(version_id | "name@version" | "name")`. `uses` counts every call; `success_rate`

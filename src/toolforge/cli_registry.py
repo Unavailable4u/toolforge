@@ -1,7 +1,9 @@
-"""`toolforge registry list`, `show` and `gc`.
+"""`toolforge registry list`, `show`, `gc`, `backup` and `restore`.
 
 `list` and `show` are read-only views: they change nothing and run no tool code. `gc` (P21) removes blob files only, never rows or ledgers,
-and is a dry run unless told otherwise (`registry/gc.py` says exactly what it may remove). Text that came from a tool author (description, when_to_use) is shown with
+and is a dry run unless told otherwise (`registry/gc.py` says exactly what it may remove). `backup` and `restore` (P31) copy the data
+directory to one archive and back (`registry/backup.py` says what is in it and how a hostile archive is refused); `backup` changes nothing
+in the data directory and `restore` writes only into a new or empty folder. Text that came from a tool author (description, when_to_use) is shown with
 control characters replaced, so a hostile manifest cannot move the operator's cursor or hide text. A missing measurement is shown
 as "not measured", never as 0.
 """
@@ -10,12 +12,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections.abc import Sequence
 from typing import Any
 
+from toolforge import cli_ledger
 from toolforge.config import load_settings
 from toolforge.errors import ToolForgeError
 from toolforge.registry import Registry, VersionRecord
+from toolforge.registry import backup as registry_backup
 from toolforge.registry import gc as registry_gc
 from toolforge.registry.db import STATS_MIN_CALLS, Stats
 
@@ -264,6 +269,65 @@ def _cmd_gc(args: argparse.Namespace) -> int:
     return 0
 
 
+_KEY_WARNING = (
+    "warning: this archive holds your private signing key (keys/signing.key). Anyone who can read the file can sign tools as you.\n"
+    "         Keep it as private as the key itself; do not put it anywhere shared or synced."
+)
+
+
+def _cmd_backup(args: argparse.Namespace) -> int:
+    settings = load_settings()
+    if args.with_keys:
+        print(_KEY_WARNING, file=sys.stderr)
+    result = registry_backup.backup(
+        settings.home, args.out, with_ledgers=not args.no_ledgers, with_keys=args.with_keys
+    )
+    if args.json:
+        print(json.dumps(result.as_dict(), indent=2))
+        return 0
+    print(result.text())
+    if not args.with_keys:
+        print("signing keys are not in it; add --with-keys if you want them (see docs/operations.md)")
+    return 0
+
+
+def _cmd_restore(args: argparse.Namespace) -> int:
+    result = registry_backup.restore(args.archive, args.into)
+    check = None
+    if result.ledgers:
+        try:
+            check = cli_ledger.check_ledgers(args.into)
+        except ToolForgeError as exc:  # MiniLocker is not installed: the restore is done, the check is not
+            check = exc
+    if args.json:
+        payload = result.as_dict()
+        if isinstance(check, cli_ledger.LedgerReport):
+            payload["ledger_check"] = {
+                "ok": check.ok,
+                "verified": check.verified,
+                "failed": len(check.failed),
+            }
+        print(json.dumps(payload, indent=2))
+        return 0
+    print(result.text())
+    if isinstance(check, cli_ledger.LedgerReport):
+        if check.ok:
+            print(f"ledger check: all {check.verified} restored ledger files verify")
+        else:
+            print(
+                f"warning: {len(check.failed)} restored ledger file(s) do not verify (they were already damaged in the backup); "
+                "run `toolforge ledger check` against the restored folder for the details",
+                file=sys.stderr,
+            )
+    elif check is not None:
+        print(
+            "ledger check: not run here; run `toolforge ledger check` against the restored folder",
+            file=sys.stderr,
+        )
+    print("to use it: set TOOLFORGE_HOME to the restored folder")
+    return 0
+
+
 def _cmd_help(args: argparse.Namespace) -> int:
     args.registry_parser.print_help()
     return 0
@@ -273,7 +337,8 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     registry = subparsers.add_parser(
         "registry",
         help="look at registered tools and their versions",
-        description="Look at the registry in $TOOLFORGE_HOME, or remove blobs that nothing can run again (gc).",
+        description="Look at the registry in $TOOLFORGE_HOME, remove blobs that nothing can run again (gc), or copy it to one archive "
+        "and back (backup, restore).",
     )
     registry.set_defaults(handler=_cmd_help, registry_parser=registry)
     commands = registry.add_subparsers(dest="registry_command", metavar="<command>")
@@ -312,6 +377,41 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     )
     collect.add_argument("--json", action="store_true", help="print JSON instead of text")
     collect.set_defaults(handler=_cmd_gc)
+
+    save = commands.add_parser(
+        "backup",
+        help="write the registry, blobs and ledgers to one archive (signing keys only with --with-keys)",
+        description="Write OUT.tar: a consistent copy of the SQLite file (made with SQLite's own backup call), the blobs, the ledgers, "
+        "and meta.json with the SHA-256 of every member. OUT.tar must not exist and must be outside $TOOLFORGE_HOME. "
+        "Nothing in $TOOLFORGE_HOME is changed.",
+    )
+    save.add_argument("out", metavar="OUT.tar", help="the archive to write; it is never overwritten")
+    save.add_argument(
+        "--no-ledgers",
+        action="store_true",
+        help="leave the ledgers out (the history cannot be proved after a restore)",
+    )
+    save.add_argument(
+        "--with-keys",
+        action="store_true",
+        help="also include keys/ (your PRIVATE signing key; the archive then needs the care the key does)",
+    )
+    save.add_argument("--json", action="store_true", help="print JSON instead of text")
+    save.set_defaults(handler=_cmd_backup)
+
+    load = commands.add_parser(
+        "restore",
+        help="restore a backup into a new or empty folder, checking every hash first",
+        description="Restore IN.tar into DIR. DIR must not exist or must be empty. The archive is checked as hostile input before "
+        "anything is written: plain files only, safe names, size limits, every SHA-256 matched, and a registry newer than this "
+        "ToolForge is refused. An older registry is migrated. Then point TOOLFORGE_HOME at DIR.",
+    )
+    load.add_argument("archive", metavar="IN.tar", help="a backup made by `toolforge registry backup`")
+    load.add_argument(
+        "--into", required=True, metavar="DIR", help="a folder that does not exist yet, or an empty one"
+    )
+    load.add_argument("--json", action="store_true", help="print JSON instead of text")
+    load.set_defaults(handler=_cmd_restore)
 
 
 __all__ = ["register"]

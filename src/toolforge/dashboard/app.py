@@ -7,7 +7,7 @@ this and an agent has no route to it.
 
 **Network.** The listener is `127.0.0.1` unless told otherwise, and any other host needs `TOOLFORGE_DASHBOARD_TOKEN` (the process
 refuses to start without it). `NetGuard` (P07) checks `Host` and `Origin` on every request and the bearer token on everything under
-`/api`; the page itself (`/`, `/static/*`) carries no server data and loads without a token, because a browser cannot attach a bearer
+`/api` and on `/metrics` (P31: Prometheus text, served only when the listener is on loopback and a token is set, `dashboard/metrics.py`); the page itself (`/`, `/static/*`) carries no server data and loads without a token, because a browser cannot attach a bearer
 header to a page load. The routes under `/api` check the token again themselves. There are no cookies: the token travels only in an
 `Authorization` header, so a page on another origin has nothing to ride on, and a state-changing request must also be `application/json`.
 
@@ -42,7 +42,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from toolforge import __version__, cli_sessions
 from toolforge import cli_run as _cli_run
 from toolforge.config import Settings
-from toolforge.dashboard import results, views
+from toolforge.dashboard import metrics, results, views
 from toolforge.dashboard.events import EventFeed
 from toolforge.errors import IllegalTransition, LedgerError, SandboxUnavailable, ToolForgeError
 from toolforge.netguard import NetGuard, bearer_matches, is_loopback, token_text
@@ -53,6 +53,7 @@ from toolforge.services import approvals, operator_actions
 log = logging.getLogger(__name__)
 
 API = "/api"
+METRICS = "/metrics"
 STATIC_FILES = {
     "index.html": "text/html; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
@@ -181,7 +182,7 @@ def build_dashboard(
         response = await call_next(request)
         for key, value in HEADERS.items():
             response.headers.setdefault(key, value)
-        if request.url.path.startswith(API + "/") or request.url.path == API:
+        if request.url.path.startswith(API + "/") or request.url.path in (API, METRICS):
             response.headers.setdefault("Content-Security-Policy", API_CSP)
         else:
             response.headers.setdefault("Content-Security-Policy", PAGE_CSP)
@@ -512,6 +513,24 @@ def build_dashboard(
     app.include_router(read)
     app.include_router(write)
 
+    # -- metrics (P31) ----------------------------------------------------------------------------------------------------
+
+    collector = metrics.MetricsCollector(settings, reg)
+
+    @app.get(METRICS, include_in_schema=False)
+    def metrics_page(request: Request) -> Response:
+        require_token(request)  # a wrong or missing token is a 401 whatever else is true
+        if token is None or not is_loopback(settings.dashboard_host):
+            raise StarletteHTTPException(
+                404,
+                {
+                    "code": "metrics_disabled",
+                    "message": "metrics are served only on a loopback listener with a dashboard token",
+                    "hint": "bind the dashboard to 127.0.0.1 and set TOOLFORGE_DASHBOARD_TOKEN, then send it as a bearer token",
+                },
+            )
+        return Response(collector.render(), media_type=metrics.CONTENT_TYPE)
+
     # -- the page ---------------------------------------------------------------------------------------------------------
 
     def asset(name: str) -> Response:
@@ -538,7 +557,7 @@ def build_dashboard(
         token=settings.dashboard_token,
         allowed_hosts=settings.dashboard_allowed_hosts,
         allowed_origins=settings.dashboard_allowed_origins,
-        token_paths=(API,),
+        token_paths=(API, METRICS),
         env_var="TOOLFORGE_DASHBOARD_TOKEN",
         what="the dashboard",
     )
@@ -564,7 +583,7 @@ async def serve(dash: Dashboard) -> None:
 def describe_listener(settings: Settings) -> str:
     """One line for the operator at start-up. Never contains the token."""
     secured = (
-        "bearer token required for /api"
+        "bearer token required for /api and /metrics"
         if token_text(settings.dashboard_token) is not None
         else "loopback only, no token"
     )

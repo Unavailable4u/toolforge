@@ -144,7 +144,8 @@ relying on a tool the system has verified: the container is the security boundar
 
 [SECURITY.md](SECURITY.md) is the threat model: what is protected, from whom, what is promised (each promise names the test that proves it) and
 what is not. It also says how to report a problem. Other reference pages: [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md),
-[docs/PERFORMANCE.md](docs/PERFORMANCE.md), [docs/doctor.md](docs/doctor.md), and the [changelog](CHANGELOG.md).
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md), [docs/doctor.md](docs/doctor.md), [docs/operations.md](docs/operations.md) (metrics, ledger
+check, backup and restore), and the [changelog](CHANGELOG.md).
 
 ## Repository map
 

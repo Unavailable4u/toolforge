@@ -19,7 +19,7 @@ dashboard and an agent has no route to it: an agent can ask for approval, only a
 | --- | --- | --- |
 | `TOOLFORGE_DASHBOARD_HOST` | `127.0.0.1` | Address to bind. Anything that is not loopback needs the token or the command **refuses to start**. |
 | `TOOLFORGE_DASHBOARD_PORT` | `8787` | Port. |
-| `TOOLFORGE_DASHBOARD_TOKEN` | none | Bearer token for everything under `/api`. Read from the environment only, never printed. |
+| `TOOLFORGE_DASHBOARD_TOKEN` | none | Bearer token for everything under `/api` and for `/metrics`. Read from the environment only, never printed. |
 | `TOOLFORGE_DASHBOARD_ALLOWED_HOSTS` | none | Extra `Host` values (comma separated), for another name or a reverse proxy. |
 | `TOOLFORGE_DASHBOARD_ALLOWED_ORIGINS` | none | Extra `Origin` values (comma separated). |
 
@@ -87,6 +87,13 @@ A reason is required and is written to the ledger. A refusal is `409` (state), `
 changed but the ledger line could not be written, the answer is `200` with `ledger_written: false` and a warning, because the change is made and
 a retry would be refused: the registry is the truth, the ledger is the history. Overdue approval requests are denied whenever the list or a
 request is read, exactly as every `toolforge approvals` command does first; it can only say no.
+
+## Metrics
+
+`GET /metrics` (P31) is Prometheus text, not part of `/api`. It is served only when the listener is bound to a loopback address **and** a
+token is set; otherwise it answers `404` with `metrics_disabled`. It needs the same bearer token, checked by `NetGuard` and again by the
+route. Its content, what each metric means and why no tool name or other author text can appear in it are in
+[operations](operations.md).
 
 ## The API
 
