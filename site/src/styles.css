@@ -726,6 +726,60 @@ li + li {
   font-weight: 700;
 }
 
+/* Interval plots (P33): inline SVG that follows the theme. It scrolls on its own on a narrow screen, never the page. */
+
+.plot-wrap {
+  margin: 1.4rem 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.plot {
+  display: block;
+  max-width: none;
+  margin: 0 auto;
+  font: 12px var(--sans);
+}
+
+.plot text {
+  fill: var(--fg);
+}
+
+.plot .p-axis {
+  fill: var(--muted);
+}
+
+.plot .fig {
+  font-weight: 700;
+}
+
+.p-grid {
+  stroke: var(--line);
+}
+
+.p-interval {
+  stroke: var(--fg);
+  stroke-width: 2.5;
+}
+
+.p-dot {
+  fill: var(--accent);
+  stroke: var(--fg);
+  stroke-width: 1.5;
+}
+
+.p-nm {
+  stroke: var(--muted);
+  stroke-dasharray: 4 3;
+}
+
+.p-hatch {
+  stroke: var(--line);
+  stroke-width: 4;
+}
+
 /* Tables */
 
 .table-wrap {

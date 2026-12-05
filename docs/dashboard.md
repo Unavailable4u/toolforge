@@ -42,7 +42,7 @@ machines, not against other users or programs on this one.
 * **Registry**: every tool with its active version, how many versions are in each status, the success rate and a description; search by
   name or description and filter by status. A success rate with fewer than five recent calls is drawn hatched and says `not measured`, never `0%`.
 * **Tool**: versions with their kind, who made them, the lineage (which version was derived from which), and a link to each version.
-* **Version**: its kind, permissions (network, secrets, and whether it drives a browser), the steps of a browser plan, the gates with their summaries and hints, the gate history, the stored Blast Radius report (summary, and the full
+* **Version**: its kind, permissions (network, secrets, and whether it drives a browser), the steps of a browser plan, the gate strip and the gates with their summaries and hints, the gate history, the stored Blast Radius report (summary, picture, and the full
   page inside a sandboxed frame), recent calls (each time links to the call's page, which draws where its time went as a stacked bar and a table; a call
   without recorded phases says `not measured` and draws nothing), a **Verify the hash chain** button that re-reads the ledger files a page at a time and checks each
   chain, and the operator actions that apply to its status.
@@ -53,11 +53,42 @@ machines, not against other users or programs on this one.
   query, how often, the best match it got, first and last seen, and the `toolforge build` command that would start a build for it, to copy.
   The page runs nothing. The queries are agent text, cleaned by the server and written with `textContent`; what is stored and for how long is
   in [the registry](registry.md#demand-signals). With `TOOLFORGE_DEMAND_RETENTION_DAYS=0` the page says recording is off.
-* **Attack lab** and **Benchmark**: the newest stored result (see below). An attack run is drawn from the file `toolforge attacks run --json` writes: the counts, then one row per attack with its verdict, its evidence and its checks. Only `contained` is green; `breached` is red, and `inconclusive` and `skipped` stay amber, because an attack that could not be judged is not a defence that held.
-* **Live**: new ledger events and finished calls as they happen.
+* **Attack lab** and **Benchmark**: the newest stored result (see below). An attack run is drawn from the file `toolforge attacks run --json` writes: the counts, then one row per attack with its verdict, its evidence and its checks. Only `contained` is green; `breached` is red, and `inconclusive` and `skipped` stay amber, because an attack that could not be judged is not a defence that held. Both pages draw [interval plots](#the-pictures) above their tables.
+* **Live**: one gate strip per verification run on the feed, then new ledger events and finished calls as they happen.
 
 A report that was never stored, a ledger that cannot be verified here and a number that was not measured are shown as gaps. A tick never
 stands for something that was not checked.
+
+## The pictures
+
+Three things are drawn (P33), as SVG written by `static/viz.js`; there is no chart library and no image file. Each is drawn from the same data as
+the list or table beside it, which stays on the page. A value that was not measured is hatched and says so in words; it is never a zero or a
+tick. Every state is a word and an outline style as well as a colour, each picture has a `<title>` and a `<desc>` that say it in words, nothing
+moves, and all text is set with `textContent`. Drawing a picture reads stored or streamed data only.
+
+**Gate strip** (Live and Version). Seven cells, G1 to G7, with the short names from `GATE_INFO`. A cell is `pending`, `running`, `passed`,
+`failed`, `skipped` (dashed) or `unknown` (hatched).
+
+* On **Live**, a strip is built from the events of one verification run (at most the eight newest runs; the page asks for the last 100 events,
+  so an older run may be missing or have gates marked `unknown`). Two runs of one tool are kept apart by the run id in the ledger's file name.
+  `duration_ms` is printed under a finished gate. A gate the run went past without the feed showing a result is `unknown`. After an abort, the
+  gate it stopped on is `unknown` with `run aborted` and the later ones stay `pending`. After a failure the later ones are `pending`, `not run`.
+* G7 has no `forge.gate.*` events: it follows the approval request and the operator's decision, matched by the request's id.
+* On **Version**, the strip is built from the stored gate rows, which have no durations. G7 is the approval request's state, or `skipped`,
+  `not needed` for a version that asks for no approval. Rows left by an older run after a failed gate are not drawn.
+
+**Blast Radius** (Version). The sandbox as a boundary, with one row per area the stored report has: `clean`, `found` (with a count, and an arrow
+crossing the boundary), `not applicable` or `not measured`. A row adds up what the containment run and the sampled real calls saw, and takes
+into account every violation the verdict names, so no row is `clean` while the verdict names something in it. A touched decoy is outlined
+heavily and says `DECOY TOUCHED`. An area the picture does not know gets a row under its own name and is never `clean`. When the ledger did not
+verify, the whole picture is hatched with `ledger not verified`, and only what was found keeps its word. With no stored report nothing is drawn.
+
+**Interval plots** (Benchmark and Attack lab). A dot at the rate and a bar for its Wilson 95 percent interval, one row each, on an axis from 0
+to 100 percent, with the rate, the interval and `n` printed. A position is `x = 260 + value × 280` in the drawing's own units, the same as on
+the [website](SITE.md#interval-plots). A row without a rate or an interval is hatched and says `Not measured yet`. The Benchmark page plots the
+configurations, the Attack Lab line and gate G5 against planted defects. The Attack lab page plots one row, the share of attempted attacks that
+were contained (a skipped attack was not attempted), because a stored attack run has no attack classes; its interval is computed in the page
+with the same formula as `bench/stats.py`, and a test compares the two.
 
 ## What it will not do
 
@@ -116,7 +147,8 @@ All under `/api`; the token rule above applies.
 | `GET /events?replay=&max_events=` | server-sent events: `ready`, then `ledger` and `call` events |
 
 The event stream is built from the registry's `calls` table and from the ledger files, read from where the last poll stopped. An event is a
-summary (type, actor, time, tool, a few short fields); payloads, call arguments and call results never go on it. A browser's `EventSource` cannot send
+summary (type, actor, time, tool, a few short fields, and for a verification ledger its run id as `run`); payloads, call arguments and call
+results never go on it. A browser's `EventSource` cannot send
 a header, so the page reads the stream with `fetch`.
 
 ## Text that a tool wrote
@@ -131,9 +163,11 @@ content-security policy allows scripts from itself only and has no inline script
 
 * Ledger events on the live page come from at most the 5,000 most recently changed ledger files per poll; call completions come from the registry and are
   not affected. Ledger verification reads at most 8 MB per file and 100 files per request.
-* The page was checked by reading its source, by `node --check`, and by the tests above, which drive the API. It has not been exercised in a real
-  browser; the planned browser tests (P19, P20) do that.
+* A real browser exercises only the pictures: the Live strip, the Version page's strip and Blast Radius, and the two pages with plots
+  (`tests/browser/test_dashboard_browser.py`, headless Chromium). The rest of the page was checked by reading its source, by `node --check` and
+  by the tests that drive the API.
 * One dashboard process, one operator. There are no accounts and no audit of who clicked, only the `operator` actor in the ledger.
 
 Proven by `tests/test_dashboard_api.py`, `tests/test_dashboard_security.py`, `tests/test_dashboard_events.py`, `tests/test_dashboard_static.py`,
-`tests/test_dashboard_results.py`, `tests/test_registry_calls.py` and the `token_paths` tests in `tests/test_netguard.py`.
+`tests/test_dashboard_results.py`, `tests/test_dashboard_viz.py` (needs Node), `tests/browser/test_dashboard_browser.py` (needs a browser),
+`tests/test_registry_calls.py` and the `token_paths` tests in `tests/test_netguard.py`.

@@ -10,6 +10,8 @@ knows the answer, so the site never hand-copies a list that the code owns:
     {{tools_table}}        `META_TOOLS`   (toolforge/server/tools.py)
     {{gates_cards}}        `GATE_INFO`    (toolforge/verify/pipeline.py)
     {{settings_table}}     the `Settings` fields, described by the comments in `.env.example`
+    {{attacks_plot}}, {{bench_plot}}, {{challenger_plot}}   the dot-and-interval plots (P33), inline SVG drawn from `results.json`; nothing
+                            when the block is absent
     {{attacks_table}}      `ATTACKS`      (toolforge/attacks/catalog.py) joined with the newest Attack Lab result in results.json
     {{bench_table}}, {{bench_meta}}, {{context_table}}, {{challenger_table}}, {{challenger_meta}}   `site/data/results.json`; absent results draw the
                             hatched "Not measured yet"
@@ -580,6 +582,150 @@ def features_list(config: dict[str, Any], repo_url: str) -> str:
     return '<ul class="grid features">' + "".join(cards) + "</ul>"
 
 
+# --- Interval plots (P33) -----------------------------------------------------------------------------------------------------
+
+# A dot at the rate and a bar for its Wilson 95 percent interval, one row each, on an axis from 0 to 100 percent. Inline SVG written at
+# build time, so it needs no script. A position is `x = left + value * width` for a value from 0 to 1; the dashboard's plot
+# (`dashboard/static/viz.js`, `PLOT`) uses the same numbers, and a test compares them. A plot prints only what its table also prints.
+PLOT = {"total": 760, "left": 260, "width": 280, "row": 34, "top": 26}
+
+
+@dataclass(frozen=True)
+class PlotRow:
+    label: str
+    n: Any
+    rate: Any
+    interval: Any
+
+    @property
+    def measured(self) -> bool:
+        def share(value: Any) -> bool:
+            return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1
+
+        return (
+            isinstance(self.n, int)
+            and self.n > 0
+            and share(self.rate)
+            and isinstance(self.interval, (list, tuple))
+            and len(self.interval) == 2
+            and all(share(v) for v in self.interval)
+        )
+
+
+def x_at(value: float) -> float:
+    return round(PLOT["left"] + value * PLOT["width"], 2)
+
+
+def _tfig(value: Any) -> str:
+    """`fig()` inside SVG text: the same mark on a measured number."""
+    return f'<tspan class="fig">{esc(value)}</tspan>'
+
+
+def interval_plot(key: str, title: str, rows: list[PlotRow]) -> str:
+    """One plot as inline SVG. `key` makes its ids unique on the page. A row that was not measured is hatched and says so."""
+    if not rows:
+        return ""
+    left, width, row_height, top = PLOT["left"], PLOT["width"], PLOT["row"], PLOT["top"]
+    height = top + len(rows) * row_height + 6
+    parts: list[str] = []
+    if any(r.measured for r in rows):  # with nothing measured there is no axis to read
+        for tick in (0, 0.25, 0.5, 0.75, 1):
+            x = x_at(tick)
+            parts.append(
+                f'<line class="p-grid" x1="{x}" y1="{top - 6}" x2="{x}" y2="{height - 4}"/>'
+                f'<text class="p-axis" x="{x}" y="14" text-anchor="middle">{round(tick * 100)}%</text>'
+            )
+    described = []
+    for index, row in enumerate(rows):
+        y = top + index * row_height + row_height // 2
+        parts.append(f'<text x="{left - 14}" y="{y + 4}" text-anchor="end">{esc(row.label)}</text>')
+        if row.measured:
+            rate, low, high = (_percent(v) for v in (row.rate, *row.interval))
+            low_x, high_x = x_at(row.interval[0]), x_at(row.interval[1])
+            parts.append(f'<line class="p-interval" x1="{low_x}" y1="{y}" x2="{high_x}" y2="{y}"/>')
+            parts += [
+                f'<line class="p-interval" x1="{x}" y1="{y - 6}" x2="{x}" y2="{y + 6}"/>'
+                for x in (low_x, high_x)
+            ]
+            parts.append(f'<circle class="p-dot" cx="{x_at(row.rate)}" cy="{y}" r="5"/>')
+            words = f"{_tfig(rate)} ({_tfig(low)} to {_tfig(high)}), n={_tfig(row.n)}"
+            described.append(f"{row.label}: {rate}, interval {low} to {high}, n={row.n}")
+        else:
+            parts.append(
+                f'<rect class="p-nm" x="{left}" y="{y - 9}" width="{width}" height="18" rx="4" fill="url(#{key}-hatch)"/>'
+            )
+            known = isinstance(row.n, int)
+            words = "Not measured yet" + (f", n={_tfig(row.n)}" if known else "")
+            described.append(f"{row.label}: Not measured yet" + (f", n={row.n}" if known else ""))
+        parts.append(f'<text x="{left + width + 16}" y="{y + 4}">{words}</text>')
+    desc = (
+        "Each rate with its Wilson 95 percent interval, on an axis from 0 to 100 percent. "
+        + ". ".join(described)
+        + "."
+    )
+    return (
+        f'<div class="plot-wrap" tabindex="0" role="region" aria-label="{esc(title)}">'
+        f'<svg class="plot" viewBox="0 0 {PLOT["total"]} {height}" width="{PLOT["total"]}" height="{height}" role="img" '
+        f'aria-labelledby="{key}-title {key}-desc">'
+        f'<title id="{key}-title">{esc(title)}</title><desc id="{key}-desc">{esc(desc)}</desc>'
+        f'<defs><pattern id="{key}-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
+        f'<line class="p-hatch" x1="0" y1="0" x2="0" y2="8"/></pattern></defs>'
+        + "".join(parts)
+        + "</svg></div>"
+    )
+
+
+def attacks_plot(results: dict[str, Any]) -> str:
+    """The Attack Lab's containment rate: the plot and, because the other table lists verdicts only, the same numbers as a table."""
+    run = results.get("attacks")
+    if not run:
+        return ""
+    share = run.get("containment") or {}
+    row = PlotRow("Contained, of attempted", share.get("trials"), share.get("rate"), share.get("wilson_95"))
+    if row.measured:
+        cells = [
+            td(fig(share["successes"])),
+            td(fig(row.n)),
+            td(fig(_percent(row.rate)), "result"),
+            td(f"{fig(_percent(row.interval[0]))} to {fig(_percent(row.interval[1]))}"),
+        ]
+    else:
+        cells = [td(NOT_MEASURED, "result") for _ in range(4)]
+    header = ["Measure", "Contained", "Attempted", "Containment rate", "Wilson interval (95 percent)"]
+    return interval_plot("plot-attacks", "Attack Lab containment rate", [row]) + table(
+        "Attack Lab containment rate; skipped attacks were not attempted",
+        header,
+        [[th_row(esc(row.label)), *cells]],
+        css="containment",
+    )
+
+
+def bench_plot(results: dict[str, Any]) -> str:
+    bench = results.get("bench")
+    if not bench:
+        return ""
+    rows = [
+        PlotRow(
+            CONFIG_LABELS.get(name, name),
+            config["overall"].get("runs"),
+            config["overall"].get("success_rate"),
+            config["overall"].get("wilson_95"),
+        )
+        for name, config in bench["configs"].items()
+    ]
+    return interval_plot("plot-bench", "Benchmark success rate by configuration", rows)
+
+
+def challenger_plot(results: dict[str, Any]) -> str:
+    block = results.get("challenger")
+    if not block:
+        return ""
+    shares = [(label, block[key]) for key, label in SHARE_ROWS]
+    shares += [(f"Recall on {name}", row["recall"]) for name, row in block["classes"].items()]
+    rows = [PlotRow(label, s.get("trials"), s.get("rate"), s.get("wilson_95")) for label, s in shares]
+    return interval_plot("plot-challenger", "Gate G5 against planted defects", rows)
+
+
 # --- The guided tour (P20) ----------------------------------------------------------------------------------------------------
 
 TOUR_MARKUP = re.compile(r"\[\[([a-z_]+)(?:\|([^\]]+))?\]\]|`([^`]+)`")
@@ -769,6 +915,9 @@ class Context:
             "gates_cards": lambda: gates_cards(self.site / "src"),
             "settings_table": settings_table,
             "attacks_table": lambda: attacks_table(self.results),
+            "attacks_plot": lambda: attacks_plot(self.results),
+            "bench_plot": lambda: bench_plot(self.results),
+            "challenger_plot": lambda: challenger_plot(self.results),
             "attacks_meta": lambda: attacks_meta(self.results),
             "bench_table": lambda: bench_table(self.results),
             "bench_meta": lambda: bench_meta(self.results),

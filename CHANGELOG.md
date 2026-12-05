@@ -8,6 +8,16 @@ All notable changes are listed here, newest first. The version is in `pyproject.
 
 The first release that can commit measurements. Nothing is committed yet: a figure is accepted only with the run that produced it.
 
+### Visual evidence (P33)
+
+Added after the notes below were written; the version number did not change.
+
+* The dashboard draws a gate strip (G1 to G7) for each verification run on the Live page and for the stored gates on a version's page, and the
+  Blast Radius report as a sandbox boundary showing what the tool touched or tried.
+* The Benchmark and Attack lab pages, and the site's evidence section, draw rates with their Wilson 95 percent intervals. Nothing is drawn as
+  measured that was not: such a row is hatched and says so. The tables and lists stay.
+* A verification event on the dashboard's stream carries its run id as `run`. The `attacks` block of `results.json` gains `containment`.
+
 ### Evidence (P32)
 
 * `scripts/run_evidence.py` runs the doctor, the Attack Lab, the context measurement, the benchmark and the challenger evaluation once each

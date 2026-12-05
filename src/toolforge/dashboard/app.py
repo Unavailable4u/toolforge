@@ -57,6 +57,7 @@ METRICS = "/metrics"
 STATIC_FILES = {
     "index.html": "text/html; charset=utf-8",
     "app.js": "text/javascript; charset=utf-8",
+    "viz.js": "text/javascript; charset=utf-8",
     "style.css": "text/css; charset=utf-8",
 }
 MAX_REASON = 500

@@ -53,3 +53,28 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .seg { display: block; height: 100%; min-width: 2px; }
 .seg-open { background: var(--info); } .seg-seed { background: var(--warn); } .seg-restore { background: var(--ok); }
 .seg-harness { background: var(--fg); } .seg-audit { background: var(--bad); } .seg-destroy { background: var(--muted); }
+/* The pictures (P33), static/viz.js. Every state is a word and an outline style; colour is the second cue. Nothing moves. */
+.viz-wrap { overflow-x: auto; margin: .5rem 0; }
+.viz { display: block; max-width: none; font: 14px system-ui, sans-serif; }
+.viz text { fill: var(--fg); }
+.viz .v-muted { fill: var(--muted); }
+.viz .v-small { font-size: 12px; }
+.viz .v-strong, .viz .v-word, .viz .v-alarm { font-weight: 600; }
+.viz .v-alarm { fill: var(--flag); }
+.v-hatchline { stroke: var(--line); stroke-width: 4; }
+.v-box { fill: var(--card); stroke: var(--muted); stroke-width: 1.5; }
+.v-boundary { fill: none; stroke: var(--fg); stroke-width: 2.5; }
+.v-broken { stroke: var(--flag); stroke-width: 3; stroke-dasharray: 10 6; opacity: .45; }
+.v-running .v-box { stroke: var(--info); stroke-width: 4; }
+.v-passed .v-box, .v-clean .v-box { stroke: var(--ok); }
+.v-failed .v-box, .v-found .v-box { stroke: var(--bad); stroke-width: 3.5; }
+.v-skipped .v-box, .v-not_applicable .v-box { stroke: var(--warn); stroke-dasharray: 6 4; }
+.v-unknown .v-box, .v-not_measured .v-box { stroke-dasharray: 2 3; }
+.v-decoy .v-box { stroke: var(--flag); stroke-width: 6; }
+.v-reach { stroke: var(--bad); stroke-width: 3; }
+.v-head { fill: var(--bad); }
+.v-grid { stroke: var(--line); stroke-width: 1; }
+.v-interval { stroke: var(--fg); stroke-width: 2.5; }
+.v-dot { fill: var(--info); stroke: var(--fg); stroke-width: 1.5; }
+.v-nm { stroke: var(--muted); stroke-dasharray: 4 3; }
+.viz-beside { margin: .25rem 0 .75rem; font-weight: 600; }

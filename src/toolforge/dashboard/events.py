@@ -11,7 +11,9 @@ Two sources, both read-only:
   dropped. A file that shrank (replaced) is read from its start again.
 
 An event leaves here as a small summary: its type, actor, time, tool label and a few scalar fields cut to short text. Full payloads, call
-arguments and call results never go on the stream. Sessions are shown by their public id only.
+arguments and call results never go on the stream. Sessions are shown by their public id only. An event from a verification ledger
+(`verify-<run id>.jsonl`) also carries that id as `fields.run` (P33), so the page can keep two runs of one tool apart. It is taken from the
+file name, never from a payload, and only when it has the plain shape in `_RUN_FILE`.
 
 Bounds: at most `MAX_FILES` ledger files are looked at per poll (the newest by modification time), at most `MAX_READ_BYTES` read per file per
 poll, and at most `MAX_EVENTS_PER_POLL` events returned. Past a bound the call completions still arrive from the registry; only some
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +37,7 @@ MAX_READ_BYTES = 256 * 1024
 MAX_EVENTS_PER_POLL = 200
 MAX_FIELDS = 12
 FIELD_CHARS = 160
+_RUN_FILE = re.compile(r"verify-([A-Za-z0-9_-]{1,64})\.jsonl")
 # Payload keys that are safe to show as they are (short facts, never tool-authored result text).
 _KEYS = (
     "tool",
@@ -63,12 +67,21 @@ def _scalar(value: Any) -> Any:
     return None
 
 
-def summarize_event(event: dict[str, Any], label: str) -> dict[str, Any]:
+def run_of(file_name: str) -> str | None:
+    """The verification run id in a ledger file's name, or None for any other ledger."""
+    found = _RUN_FILE.fullmatch(file_name)
+    return found[1] if found else None
+
+
+def summarize_event(event: dict[str, Any], label: str, run: str | None = None) -> dict[str, Any]:
     """One ledger event as the stream shows it."""
     payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
     fields = {k: _scalar(payload[k]) for k in _KEYS if k in payload and _scalar(payload[k]) is not None}
     if "session" in fields and isinstance(fields["session"], str):
         fields["session"] = fields["session"].partition(".")[0]
+    shown = dict(list(fields.items())[:MAX_FIELDS])
+    if run is not None:
+        shown["run"] = run
     ts = event.get("ts")
     return {
         "kind": "ledger",
@@ -76,7 +89,7 @@ def summarize_event(event: dict[str, Any], label: str) -> dict[str, Any]:
         "actor": sanitize(event.get("actor", ""), max_chars=80),
         "label": sanitize(label, max_chars=120),
         "ts": float(ts) if isinstance(ts, int | float) else None,
-        "fields": dict(list(fields.items())[:MAX_FIELDS]),
+        "fields": shown,
     }
 
 
@@ -154,7 +167,8 @@ class EventFeed:
             events, new_offset = self._read_new(path, offsets[key], size)
             offsets[key] = new_offset
             label = path.parent.name
-            found += [summarize_event(e, label) for e in events]
+            run = run_of(path.name)
+            found += [summarize_event(e, label, run) for e in events]
         for row in self._registry.calls_after(cursor["call_id"], limit=MAX_EVENTS_PER_POLL):
             cursor["call_id"] = max(cursor["call_id"], row.id)
             found.append(

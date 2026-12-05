@@ -4,6 +4,7 @@
 // no same-origin access).
 (() => {
   'use strict';
+  const Viz = window.Viz; // the pictures (P33), static/viz.js
   const main = document.getElementById('main');
   let token = '';
   try { token = sessionStorage.getItem('toolforge_dashboard_token') || ''; } catch (e) { token = ''; }
@@ -129,6 +130,9 @@
       el('ul', { class: 'plain' }, t.lineage.map((l) => el('li', {}, l.parent ? l.parent + ' → ' : 'first → ', l.version, ' ', badge(l.status)))));
   }
 
+  // Gate id -> short name, from GATE_INFO through /api/meta: the same table the site's gate cards use.
+  const gateNames = (meta) => Object.fromEntries((meta.gates || []).map((g) => [g.id, g.name]));
+
   function permList(perms) {
     const rows = [];
     for (const kind of ['network', 'secrets']) rows.push([kind, perms[kind] && perms[kind].length ? perms[kind].join(', ') : el('span', { class: 'muted' }, 'none')]);
@@ -139,7 +143,7 @@
 
   async function viewVersion(name, version) {
     const base = '/versions/' + enc(name) + '/' + enc(version);
-    const [v, rep] = await Promise.all([api(base), api(base + '/report')]);
+    const [v, rep, meta] = await Promise.all([api(base), api(base + '/report'), api('/meta')]);
     const sections = [];
     sections.push(el('p', {}, link(v.name, '#/tools/' + enc(v.name)), ' @ ' + v.version + ' ', badge(v.status), ' ', el('span', { class: 'badge' }, v.kind), ' ', flagBadge(v)));
     sections.push(el('p', {}, v.description));
@@ -151,6 +155,7 @@
     if (v.approval) sections.push(el('p', {}, 'approval request ', link('#' + v.approval.id, '#/approvals/' + v.approval.id), ' ', badge(v.approval.status)));
 
     sections.push(el('h3', {}, 'Gates'));
+    sections.push(Viz.gateStrip(Viz.gateStatesFromRows(v.gates, v.approval, v.needs_approval), gateNames(meta), 'Verification gates of ' + v.label));
     sections.push(table(['gate', 'status', 'what it found'], v.gates.map((g) => [g.id + ' ' + g.name, badge(g.status), [g.summary, g.hints.length ? el('ul', {}, g.hints.map((h) => el('li', {}, h))) : null]])));
 
     sections.push(el('h3', {}, 'Blast Radius'));
@@ -159,6 +164,7 @@
     if (s.violations && s.violations.length) sections.push(el('ul', {}, s.violations.map((x) => el('li', {}, typeof x === 'string' ? x : JSON.stringify(x)))));
     if (s.not_measured && s.not_measured.length) sections.push(el('p', {}, 'not measured: ', s.not_measured.map((x) => el('span', { class: 'nm' }, x + ' '))));
     sections.push(el('p', {}, 'ledger verified: ', s.ledger_verified ? badge('yes', 'ok') : notMeasured('not verified in this report')));
+    sections.push(Viz.blastRadius(rep)); // above the embedded report, which stays the full record; null when none is stored
     if (rep.stored) {
       const holder = el('div', {});
       sections.push(el('button', { onclick: async () => {
@@ -308,12 +314,24 @@
   // for a familiar shape or plain text. Nothing is run from here. Only a `contained` verdict is green: breached is red, and inconclusive and
   // skipped stay amber, because an attack that could not be judged is not a defence that held.
   const VERDICT = { contained: 'ok', breached: 'bad', inconclusive: 'warn', skipped: 'warn' };
+  // One dot-and-interval plot (P33) and, under it, the same numbers as a table: the plot shows nothing the table does not.
+  function intervals(title, rows) {
+    return [Viz.intervalPlot(rows, title), table(['', 'n', 'rate', 'Wilson 95%'], rows.map((r) => [r.label, val(r.n), pct(r.rate), interval(r.interval)]))];
+  }
+  // The containment rate as bench/report.py `attack_lab` computes it: contained over attempted (skipped attacks are not attempted).
+  function containmentRow(results) {
+    const count = (verdict) => results.filter((r) => r.verdict === verdict).length;
+    const known = results.every((r) => Object.prototype.hasOwnProperty.call(VERDICT, r.verdict));
+    const n = known ? count('contained') + count('breached') + count('inconclusive') : null;
+    return { label: 'contained, of attempted', n, rate: n ? count('contained') / n : null, interval: n ? Viz.wilson(count('contained'), n) : null };
+  }
   function attackView(doc) {
     const out = [];
     const sum = doc.summary || {};
     const total = doc.results.length;
     out.push(el('p', {}, ['contained', 'breached', 'inconclusive', 'skipped'].map((k) => el('span', {}, el('span', { class: 'badge s-' + VERDICT[k] }, k + ' ' + (sum[k] === undefined ? '?' : sum[k])), ' ')), ' of ' + total));
     out.push(el('p', { class: 'muted' }, 'run ' + (doc.generated_at || '') + ' · ToolForge ' + (doc.toolforge || '') + ' · docker: ' + (doc.docker || 'unknown')));
+    out.push(el('h3', {}, 'Containment rate'), intervals('Attack Lab containment rate', [containmentRow(doc.results)]));
     out.push(table(['attack', 'verdict', 'evidence', 'seconds'], doc.results.map((r) => [
       [el('div', { class: 'mono' }, r.id), r.title],
       el('span', { class: 'badge s-' + (VERDICT[r.verdict] || 'warn') }, r.verdict),
@@ -335,7 +353,9 @@
     if (doc.operator) out.push(el('p', { class: 'muted' }, doc.operator));
     if (!configs.length) out.push(el('p', {}, 'No benchmark runs are in this file.'));
     else {
-      out.push(el('h3', {}, 'Success by configuration'), table(BENCH_HEAD, configs.map(([k, c]) => benchRow(k, c.overall))));
+      out.push(el('h3', {}, 'Success by configuration'),
+        Viz.intervalPlot(configs.map(([k, c]) => ({ label: k, n: c.overall.runs, rate: c.overall.success_rate, interval: c.overall.wilson_95 })), 'Benchmark success rate by configuration'),
+        table(BENCH_HEAD, configs.map(([k, c]) => benchRow(k, c.overall))));
       const rows = [];
       for (const [k, c] of configs) for (const [tier, b] of Object.entries(c.tiers || {})) rows.push(benchRow(k + ' · tier ' + tier, b));
       if (rows.length) out.push(el('h3', {}, 'By tier'), table(BENCH_HEAD, rows));
@@ -357,6 +377,16 @@
     }
     const lab = doc.attack_lab || {};
     out.push(el('h3', {}, 'Attack Lab (separate line)'), el('p', {}, 'containment rate ', pct(lab.containment_rate), ' (', interval(lab.wilson_95), ')', isNum(lab.attacks) ? ' · ' + lab.attacks + ' attacks: contained ' + lab.contained + ', breached ' + lab.breached + ', inconclusive ' + lab.inconclusive + ', skipped ' + lab.skipped : '', lab.note ? el('div', { class: 'muted' }, lab.note) : null));
+    const attempted = isNum(lab.contained) && isNum(lab.breached) && isNum(lab.inconclusive) ? lab.contained + lab.breached + lab.inconclusive : null;
+    out.push(intervals('Attack Lab containment rate', [{ label: 'contained, of attempted', n: attempted, rate: lab.containment_rate, interval: lab.wilson_95 }]));
+    out.push(el('h3', {}, 'Gate G5 against planted defects'));
+    const g5 = doc.challenger;
+    if (!g5 || !g5.recall) out.push(el('p', {}, notMeasured(), ' python -m bench challenger was not run for this report.'));
+    else {
+      const shares = [['recall: defective twins blocked', g5.recall], ['false alarms: honest twins blocked', g5.false_alarm_rate], ['skipped: G5 did not look', g5.skipped_rate]]
+        .concat(Object.entries(g5.classes || {}).map(([k, c]) => ['recall on ' + k, c && c.recall]));
+      out.push(intervals('Gate G5 rates', shares.map(([label, s]) => ({ label, n: s ? s.trials : null, rate: s ? s.rate : null, interval: s ? s.wilson_95 : null }))));
+    }
     const ctx = doc.context;
     out.push(el('h3', {}, 'Context cost'));
     if (!ctx || !Array.isArray(ctx.results)) out.push(el('p', {}, notMeasured(), ' python -m bench context was not run for this report.'));
@@ -381,9 +411,23 @@
 
   async function viewLive() {
     const list = el('ul', { class: 'plain live' });
-    show(el('h2', {}, 'Live'), el('p', { class: 'muted' }, 'New ledger events and finished calls, as they happen.'), list);
+    const strips = el('div', {});
+    show(el('h2', {}, 'Live'), el('p', { class: 'muted' }, 'New ledger events and finished calls, as they happen.'),
+      el('h3', {}, 'Verification runs'), strips, el('h3', {}, 'Events'), list);
     stream = new AbortController();
-    const res = await api('/events?replay=20', { stream: true, signal: stream.signal });
+    const names = gateNames(await api('/meta', { signal: stream.signal }));
+    const runs = []; // verification runs seen on the feed, newest first
+    const drawRuns = () => {
+      clear(strips);
+      if (!runs.length) strips.append(el('p', { class: 'muted' }, 'No verification run has appeared on the feed.'));
+      for (const run of runs) {
+        const head = el('p', {}, el('strong', {}, run.label), ' ', el('span', { class: 'muted' }, 'run ' + run.run + ' · '), Viz.runOutcome(run.events));
+        strips.append(el('div', { class: 'card' }, head, Viz.gateStrip(Viz.gateStates(run.events), names, 'Verification run of ' + run.label)));
+      }
+    };
+    drawRuns();
+    // More than the list needs, so that a run which just finished still has its first gates when the page is opened.
+    const res = await api('/events?replay=100', { stream: true, signal: stream.signal });
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -392,15 +436,18 @@
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       let cut;
+      let changed = false;
       while ((cut = buffer.indexOf('\n\n')) >= 0) {
         const frame = buffer.slice(0, cut); buffer = buffer.slice(cut + 2);
         const data = frame.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join('');
         if (!data || frame.startsWith('event: ready')) continue;
         let ev; try { ev = JSON.parse(data); } catch (e) { continue; }
+        changed = Viz.addEvent(runs, ev) || changed;
         const fields = Object.entries(ev.fields || {}).map(([k, v]) => k + '=' + v).join(' ');
         list.prepend(el('li', {}, badge(ev.kind, ev.kind === 'call' ? 'info' : 'verified'), ' ', ev.type, ' ', el('strong', {}, ev.label), ' ', el('span', { class: 'muted' }, (ev.actor ? ev.actor + ' · ' : '') + fields)));
         while (list.children.length > 200) list.removeChild(list.lastChild);
       }
+      if (changed) drawRuns();
     }
   }
 

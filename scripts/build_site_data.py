@@ -81,6 +81,7 @@ def attacks_block(doc: Any, run_id: str) -> dict[str, Any] | None:
         return None
     counts = {v: sum(1 for x in per_attack.values() if x == v) for v in set(per_attack.values())}
     return {
+        "containment": _containment(counts),
         "run_id": run_id,
         "generated_at": doc.get("generated_at"),
         "toolforge": doc.get("toolforge"),
@@ -92,6 +93,27 @@ def attacks_block(doc: Any, run_id: str) -> dict[str, Any] | None:
         "total": len(per_attack),
         "per_attack": dict(sorted(per_attack.items())),
         "footer": doc.get("footer"),
+    }
+
+
+def _containment(counts: dict[str, int]) -> dict[str, Any]:
+    """The containment rate with its Wilson interval (P33), by `bench.report.attack_lab`'s rule: contained over attempted, where a
+    skipped attack was not attempted. `bench/stats.py` does the arithmetic. A verdict outside the four leaves every figure `None`."""
+    sys.path.insert(0, str(ROOT))
+    try:
+        from bench import stats
+    finally:
+        sys.path.remove(str(ROOT))
+    if set(counts) - {"contained", "breached", "inconclusive", "skipped"}:
+        return {"successes": None, "trials": None, "rate": None, "wilson_95": None}
+    contained = counts.get("contained", 0)
+    attempted = contained + counts.get("breached", 0) + counts.get("inconclusive", 0)
+    interval = stats.wilson(contained, attempted)
+    return {
+        "successes": contained,
+        "trials": attempted,
+        "rate": stats.rate(contained, attempted),
+        "wilson_95": list(interval) if interval else None,
     }
 
 
