@@ -68,7 +68,7 @@ make demo-up                  # or: docker compose up -d --build
 ```
 
 The MCP server is at `http://127.0.0.1:8765/mcp` and the dashboard at `http://127.0.0.1:8787/`; both listen on loopback only and want their bearer
-token. The containers never mount the Docker socket: they use a proxy that allows only the calls MiniLocker makes. Details, client configuration and
+token (for the dashboard, an operator token from `toolforge operators add`, or the deprecated `TOOLFORGE_DASHBOARD_TOKEN`). The containers never mount the Docker socket: they use a proxy that allows only the calls MiniLocker makes. Details, client configuration and
 the security rules are in [docs/clients.md](docs/clients.md). This compose setup was written without a Docker daemon to try it on; the file and its
 guards are tested, a full start has not been, and `PROGRESS.md` says what to check first.
 
@@ -117,7 +117,10 @@ sandbox produced it.
 
 `toolforge dashboard` serves a local web page (http://127.0.0.1:8787/) where you read the registry, the gates and the Blast Radius report, see the
 permission diff of an approval request, and approve, deny, promote, quarantine, release or roll back with the same refusals as the command line.
-It is a separate process from `toolforge serve`; an agent has no route to it. See [docs/dashboard.md](docs/dashboard.md).
+It is a separate process from `toolforge serve`; an agent has no route to it. Name the people who may use it with `toolforge operators add alice --role viewer`
+(or `--role admin`): a viewer can read every page and decide nothing, each token can be revoked with `toolforge operators revoke`, and the name goes into the
+history of what the operator did. A command-line action records the operating system user instead, which is a label and not proof. See
+[docs/dashboard.md](docs/dashboard.md#operators-and-roles).
 
 ## Measuring it
 

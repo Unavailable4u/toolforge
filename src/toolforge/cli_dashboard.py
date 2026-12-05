@@ -3,8 +3,8 @@
     toolforge dashboard [--host H] [--port P] [--runs-dir DIR]
 
 It binds `TOOLFORGE_DASHBOARD_HOST:PORT` (127.0.0.1:8787 by default). A host that is not a loopback address needs
-`TOOLFORGE_DASHBOARD_TOKEN`, or the command refuses to start; with a token, everything under `/api` must carry
-`Authorization: Bearer <token>`. `--host` and `--port` override the settings; the token is only ever read from the environment, never
+a token, or the command refuses to start: an operator made by `toolforge operators add`, or the deprecated
+`TOOLFORGE_DASHBOARD_TOKEN`. With either, everything under `/api` must carry `Authorization: Bearer <token>`. `--host` and `--port` override the settings; the token is only ever read from the environment, never
 from the command line. `--runs-dir` is where `toolforge attacks` and `python -m bench` wrote their results (default `runs`, in the
 directory this command is started from). It is a separate process from `toolforge serve`; both read the same registry.
 """
@@ -57,7 +57,7 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         help="run the operator dashboard (a local web page)",
         description=(
             "Serve the operator dashboard on TOOLFORGE_DASHBOARD_HOST:TOOLFORGE_DASHBOARD_PORT (127.0.0.1:8787 by default). "
-            "It needs TOOLFORGE_DASHBOARD_TOKEN on any address that is not loopback."
+            "It needs a token on any address that is not loopback: an operator (`toolforge operators add`) or the deprecated TOOLFORGE_DASHBOARD_TOKEN."
         ),
     )
     dash.add_argument(

@@ -62,7 +62,7 @@ make demo-up             # = docker compose up -d --build; make demo-down stops 
 | Service | What it is | Reachable at |
 | --- | --- | --- |
 | `server` | `toolforge serve --transport http` | `http://127.0.0.1:8765/mcp`, bearer token `TOOLFORGE_SERVER_TOKEN` |
-| `dashboard` | `toolforge dashboard` | `http://127.0.0.1:8787/`, its API wants `TOOLFORGE_DASHBOARD_TOKEN` |
+| `dashboard` | `toolforge dashboard` | `http://127.0.0.1:8787/`, its API wants an operator token (`toolforge operators add`) or the deprecated `TOOLFORGE_DASHBOARD_TOKEN` |
 | `docker-proxy` | a socket proxy (`tecnativa/docker-socket-proxy`) | inside the compose network only |
 | `runtime-image`, `control-image` | one-shot builds of the sandbox image and of the control-plane image | exit when done |
 

@@ -70,7 +70,7 @@
     const go = () => { token = input.value.trim(); try { sessionStorage.setItem('toolforge_dashboard_token', token); } catch (e) { /* kept in memory only */ } route(); };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     show(el('h2', {}, 'Token needed'),
-      el('p', {}, 'This dashboard asks for the value of TOOLFORGE_DASHBOARD_TOKEN. It is kept for this tab only and sent in an Authorization header, never in a cookie or a URL.'),
+      el('p', {}, 'This dashboard asks for your operator token (made by `toolforge operators add`), or the value of TOOLFORGE_DASHBOARD_TOKEN if you still use that deprecated one. It is kept for this tab only and sent in an Authorization header, never in a cookie or a URL.'),
       el('div', { class: 'row' }, input, el('button', { class: 'primary', onclick: go }, 'Continue')));
   }
 

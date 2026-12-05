@@ -10,7 +10,8 @@ only other thing in it that matters is `keys/`, if you made a signing key.
 ## What to watch
 
 `/metrics` is served by the dashboard process, in Prometheus text format. It exists only when the dashboard listens on a loopback address
-**and** `TOOLFORGE_DASHBOARD_TOKEN` is set; otherwise it answers 404. Every request needs `Authorization: Bearer <token>`, and `Host` and
+**and** a token exists (an operator, or the deprecated `TOOLFORGE_DASHBOARD_TOKEN`); otherwise it answers 404. Every request needs
+`Authorization: Bearer <token>`, and a viewer may read it, and `Host` and
 `Origin` are checked as for the rest of the dashboard ([dashboard](dashboard.md)).
 
 ```yaml
@@ -100,6 +101,9 @@ TOOLFORGE_HOME=runs/restored toolforge ledger check
 **What is in a backup.** One uncompressed tar archive: `registry.sqlite3` (a consistent copy made with SQLite's own backup call, so it is
 sound while ToolForge is running; copying the file with `cp` while it is in use can give a corrupt copy), `blobs/`, `ledgers/`, `meta.json`
 (the SHA-256 and size of every member, the ToolForge version, the registry schema version), and `keys/` only with `--with-keys`.
+
+The operators file (`operators.json`, [dashboard](dashboard.md#operators-and-roles)) is **not** in a backup: it holds a hash of each operator's token, which is a
+credential. After a restore, add the operators again with `toolforge operators add`.
 
 **What is not.** Signing keys, unless you ask: the archive then holds `keys/signing.key`, so anyone who can read it can sign tools as you.
 Without `--with-keys`, a restored folder has no key and no trusted-key list: run `toolforge keys init` and trust keys again, or restore a

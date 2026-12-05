@@ -75,7 +75,9 @@ Next: nothing in the table is unticked. P01 to P33, S04 and S05 are done (P31 an
   not hash-chained and adding or revoking is not itself ledgered; `operators.json` is not in a registry backup; the page still shows a viewer the buttons (the
   server refuses them); no expiry, rate limit or lockout; two processes adding at once could lose one write (the lock is per process).
 * S04 not run: `pytest -m docker` and `-m attacks`, and a real dashboard process driven from a browser (the routes were exercised through the ASGI test client).
-  Not changed: `CHANGELOG.md` (the top entry is the released 0.2.0; add a note when the next version is cut) and `dashboard/events.py`, whose live feed does not show `by`.
+  Updated with it: README, `CHANGELOG.md` (a note under 0.2.0, as P33 did), `docs/clients.md`, `docs/operations.md`, `docs/registry.md`, `.env.example`, the site's FAQ, security list
+  and glossary, the dashboard's token prompt and `toolforge dashboard --help`. Not changed: `dashboard/events.py`, whose live feed does not show `by`; the
+  Docker Compose demo, which still sets the legacy `TOOLFORGE_DASHBOARD_TOKEN` (it works, as `legacy`); and the recorded demo ledgers, which predate `by`.
 * S05 interfaces. `adapters/screen_plan.py` (stdlib only at load: it is copied into the sandbox; `PROGRAMS`, `ROLES`, `KEYS`, `LIMITS`, `STEPS`,
   `parse_plan`, `validate_plan`, `render_plan`, `run_steps`), `adapters/screen_fixture.py`, `sandbox/screen_adapter.py` (`ScreenAdapter`,
   `ScreenRunner`, `ScreenOutcome`, `screen_for`), `sandbox/assets/screen_driver.py`, `images/desktop/`, `Permissions.programs`,

@@ -46,7 +46,7 @@
   },
   "operator": {
     "term": "operator",
-    "plain": "The person who runs ToolForge and is the only one who can promote, approve or release a tool.",
+    "plain": "A person who runs ToolForge. Only an operator with the admin role can promote, approve or release a tool; a viewer can look and cannot decide.",
     "analogy": "the person who holds the keys and signs off."
   },
   "blast_radius": {

@@ -142,7 +142,7 @@ own backup call, the blobs, the ledgers, and `meta.json` with the SHA-256 of eve
 Signing keys are left out unless `--with-keys` is given. `toolforge registry restore IN.tar --into DIR` refuses a non-empty destination,
 treats the archive as hostile (plain files only, safe names, entry and size caps), checks every hash before writing, migrates an older
 schema and refuses a newer one. The format, the rules and what a ledger check after a restore means are in [operations](operations.md);
-the code is `registry/backup.py`. A backup changes nothing in the data directory.
+the code is `registry/backup.py`. A backup changes nothing in the data directory. It does not include `operators.json` (the dashboard's named operators); add them again after a restore.
 
 ## Statistics
 

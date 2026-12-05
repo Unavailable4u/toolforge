@@ -30,7 +30,7 @@ permissions its manifest declares and a human has approved.
 
 * Not a general "run any code" server. Tools are packaged, versioned and permissioned.
 * Python tools only in v1. No GUI automation guarantees (an experimental stretch kit exists in P14).
-* Not multi-tenant. One operator, one registry.
+* Not multi-tenant. One registry, with one operator or a few named ones (S04, optional).
 * Not a replacement for the container as the security boundary. Static checks are early warnings; the sandbox is the wall.
 
 ## The patches

@@ -8,6 +8,19 @@ All notable changes are listed here, newest first. The version is in `pyproject.
 
 The first release that can commit measurements. Nothing is committed yet: a figure is accepted only with the run that produced it.
 
+### Named operators and a read-only role (S04)
+
+Added after the notes below were written; the version number did not change.
+
+* `toolforge operators add NAME [--role viewer|admin]`, `list` and `revoke NAME`. Each operator has a token that is shown once and kept only as a
+  SHA-256 in `$TOOLFORGE_HOME/operators.json`, compared in constant time. A revoked token is refused on the next request, with no restart.
+* On the dashboard a `viewer` can read every page and cannot approve, deny, promote, quarantine, release, roll back or close a session (`403`,
+  `read_only_role`). A test enumerates the application's routes and fails when one that changes state has no admin check.
+* `operator.jsonl` events gain `by` and `claimed`. A dashboard action records the operator's name (`claimed: false`); a command-line action records
+  the operating system user (`claimed: true`), which is a label and not proof.
+* `TOOLFORGE_DASHBOARD_TOKEN` still works, as an admin named `legacy`, and is deprecated. The agent's token never opens the dashboard and an
+  operator token never opens the MCP port. `operators.json` is not part of a registry backup.
+
 ### Visual evidence (P33)
 
 Added after the notes below were written; the version number did not change.
