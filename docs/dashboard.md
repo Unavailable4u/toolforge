@@ -17,9 +17,9 @@ dashboard and an agent has no route to it: an agent can ask for approval, only a
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `TOOLFORGE_DASHBOARD_HOST` | `127.0.0.1` | Address to bind. Anything that is not loopback needs the token or the command **refuses to start**. |
+| `TOOLFORGE_DASHBOARD_HOST` | `127.0.0.1` | Address to bind. Anything that is not loopback needs a token (an operator, or the legacy token) or the command **refuses to start**. |
 | `TOOLFORGE_DASHBOARD_PORT` | `8787` | Port. |
-| `TOOLFORGE_DASHBOARD_TOKEN` | none | Bearer token for everything under `/api` and for `/metrics`. Read from the environment only, never printed. |
+| `TOOLFORGE_DASHBOARD_TOKEN` | none | **Deprecated.** One shared bearer token that acts as an admin named `legacy`. Use named operators instead (below). Read from the environment only, never printed. |
 | `TOOLFORGE_DASHBOARD_ALLOWED_HOSTS` | none | Extra `Host` values (comma separated), for another name or a reverse proxy. |
 | `TOOLFORGE_DASHBOARD_ALLOWED_ORIGINS` | none | Extra `Origin` values (comma separated). |
 
@@ -36,6 +36,50 @@ difference is. Two things differ because a browser is the client:
 
 There is no encryption. Beyond a trusted network, put a TLS-terminating proxy in front of it. A loopback address protects against other
 machines, not against other users or programs on this one.
+
+## Operators and roles
+
+This is a small step up from one shared token. It is not a login system: no passwords, no single sign-on, one registry.
+
+```
+toolforge operators add alice --role viewer     # prints alice's token once
+toolforge operators add bob --role admin
+toolforge operators list                        # names, roles, dates; never a token
+toolforge operators revoke alice
+```
+
+`$TOOLFORGE_HOME/operators.json` holds, for each operator, a name, a role, the SHA-256 of the token, when it was made and when it was
+revoked. A token is 256 random bits from `secrets`, shown once by `add` and never stored in clear, so a hash without a salt is enough: there is
+nothing to guess. The file is written in one step with mode `0600`. Names are lower-case, start with a letter, and are never reused (even
+after a revocation), so a name in the history always means one person. `legacy`, `local`, `operator`, `forge`, `agent` and a few more are
+reserved because the history already uses them for things that are not people.
+
+* **`viewer`** reads every page, including `/metrics`, and decides nothing. **`admin`** can also approve, deny, promote, quarantine,
+  release and roll back, and close a session. A viewer who tries gets `403` with the code `read_only_role` before any action runs. Every
+  route that is not a `GET` carries the admin check, and `tests/test_dashboard_operators.py` enumerates the application's routes and fails
+  when a mutating one does not.
+* **A token is compared by its hash, in constant time, against every row** (revoked ones too) before the answer is decided. A revoked token
+  is refused on the next request: the file is re-read when it changes, with no restart. A name added while the dashboard runs works at once.
+* **It fails closed.** With no operator and no legacy token the dashboard is open on a loopback address only (the history then says `local`,
+  a claim). Once the file has held any operator, even if every one is revoked, a token is required: revoking the last operator does not
+  open the dashboard. A file that cannot be read in the documented shape accepts nothing. Beyond loopback the dashboard refuses to start with
+  nothing configured, and if the file is emptied later it answers `401` to everything under `/api` and `/metrics`.
+* **`TOOLFORGE_DASHBOARD_TOKEN` is deprecated.** It still works, as an admin named `legacy`. It is one shared secret, so `by: legacy` proves
+  that someone held that secret and nothing about who. Replace it with named operators and unset it.
+* **The agent's token is separate.** `TOOLFORGE_SERVER_TOKEN` opens the MCP port and never the dashboard, even if the same value is also set
+  as the legacy token or registered as an operator's. An operator token has no route to the MCP port, which compares only its own token.
+* **A token is never logged**, never put in an error and never shown by `repr`; a request header that holds one is redacted if it is logged.
+
+**What the history says.** Events written to `operator.jsonl` gain `by` and `claimed`. An action made on the dashboard carries a token, so
+`by` is the operator's name and `claimed` is `false`: the token was proved. An action made on the **command line** carries no token, so
+`by` is the operating system user and `claimed` is `true`. That is a label the process read from its environment, not proof of who typed it:
+anyone who can run the command can run it as anyone. Read `claimed: true` as "the system says", never as an identity. The same holds for
+`local`, an unauthenticated loopback dashboard. Automatic events (a timed-out request, a runtime quarantine) have no `by`.
+
+**What this does not do.** The file is not hash-chained, so anyone who can write `$TOOLFORGE_HOME` can add an admin, as they could edit the
+registry. Adding and revoking an operator is not itself written to a ledger. There is no expiry, rate limit or lockout. `toolforge registry
+backup` does not include `operators.json` (a token hash is a credential), so after a restore the operators are added again. The page shows
+the same buttons to a viewer; a viewer's click is refused with a message naming the role.
 
 ## What is on the page
 
@@ -122,7 +166,7 @@ request is read, exactly as every `toolforge approvals` command does first; it c
 ## Metrics
 
 `GET /metrics` (P31) is Prometheus text, not part of `/api`. It is served only when the listener is bound to a loopback address **and** a
-token is set; otherwise it answers `404` with `metrics_disabled`. It needs the same bearer token, checked by `NetGuard` and again by the
+token is set (an operator, or the legacy token); otherwise it answers `404` with `metrics_disabled`. It needs the same bearer token, checked by `NetGuard` and again by the
 route. Its content, what each metric means and why no tool name or other author text can appear in it are in
 [operations](operations.md).
 
@@ -132,7 +176,7 @@ All under `/api`; the token rule above applies.
 
 | Route | Answer |
 | --- | --- |
-| `GET /meta` | version, lifecycle statuses, the gates in plain language, `token_required` |
+| `GET /meta` | version, lifecycle statuses, the gates in plain language, `token_required`, and `operator` (the name, role and `claimed` of the token used) |
 | `GET /tools?q=&status=&limit=&offset=` | tools |
 | `GET /tools/{name}` | versions and lineage |
 | `GET /versions/{name}/{version}` | manifest, permissions, gates with hints, gate history, stats, flags, available actions, recent calls |
@@ -166,8 +210,10 @@ content-security policy allows scripts from itself only and has no inline script
 * A real browser exercises only the pictures: the Live strip, the Version page's strip and Blast Radius, and the two pages with plots
   (`tests/browser/test_dashboard_browser.py`, headless Chromium). The rest of the page was checked by reading its source, by `node --check` and
   by the tests that drive the API.
-* One dashboard process, one operator. There are no accounts and no audit of who clicked, only the `operator` actor in the ledger.
+* One dashboard process and one registry. Operators are named and have a role, but there are no passwords or accounts, and a command-line name is a claim (see [Operators and roles](#operators-and-roles)).
 
 Proven by `tests/test_dashboard_api.py`, `tests/test_dashboard_security.py`, `tests/test_dashboard_events.py`, `tests/test_dashboard_static.py`,
 `tests/test_dashboard_results.py`, `tests/test_dashboard_viz.py` (needs Node), `tests/browser/test_dashboard_browser.py` (needs a browser),
-`tests/test_registry_calls.py` and the `token_paths` tests in `tests/test_netguard.py`.
+`tests/test_registry_calls.py`, the `token_paths` tests in `tests/test_netguard.py`, and for operators
+`tests/test_operators.py`, `tests/test_dashboard_operators.py`, `tests/test_cli_operators.py`, `tests/test_netguard_credentials.py` and
+`tests/test_operators_history.py`.

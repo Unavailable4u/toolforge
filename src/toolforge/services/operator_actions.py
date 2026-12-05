@@ -39,7 +39,13 @@ any, becomes `deprecated`; a quarantined one stays quarantined. A version that w
 apply (`promote`, `release`, `approvals`), and so is one whose stored package is gone or whose network or secrets have no recorded approval
 for this content. It needs a reason, which is written with `forge.rolled_back` to the version's `operator.jsonl`. No MCP tool can do it.
 
-Proven by `tests/test_operator_actions.py`, `tests/test_decide.py` and `tests/test_rollback.py`.
+**Who did it (S04).** Every function here takes `by`, an `operators.Identity`, and writes `by` (a name) and `claimed` to the events it
+appends to `operator.jsonl`. The dashboard passes the operator its token proved (`claimed: false`). The command line passes nothing, and the
+default is the operating system user with `claimed: true`: a label the process read from its environment, which says who the system thinks
+ran it and proves nothing. The lifecycle `actor` stays `operator`; the state machine and its rules are unchanged, and a viewer's refusal
+happens in the dashboard before any of these functions is called.
+
+Proven by `tests/test_operator_actions.py`, `tests/test_decide.py`, `tests/test_rollback.py` and `tests/test_operators_history.py`.
 """
 
 from __future__ import annotations
@@ -51,6 +57,7 @@ from pathlib import Path
 from typing import Any
 
 from toolforge import ledger as ledger_mod
+from toolforge import operators
 from toolforge.config import Settings
 from toolforge.errors import IllegalTransition, LedgerError, RegistryError, ToolForgeError, brief
 from toolforge.registry import Registry, lifecycle
@@ -63,6 +70,11 @@ PROMOTABLE = (lifecycle.VERIFIED_BASIC, lifecycle.VERIFIED)
 LEDGER_FILE = ledger_mod.OPERATOR_LEDGER
 
 LedgerFactory = Callable[[str | None, str], Any]
+
+
+def _who(by: operators.Identity | None) -> operators.Identity:
+    """The identity to record: the caller's, or the operating system user as a claim (the command line)."""
+    return by if by is not None else operators.cli_identity()
 
 
 @dataclass(frozen=True)
@@ -155,6 +167,7 @@ def promote(
     reason: str,
     *,
     ledger_factory: LedgerFactory | None = None,
+    by: operators.Identity | None = None,
 ) -> Promoted:
     """Make a verified version active. `ref` is `name@version`. See the module docstring for what it refuses.
 
@@ -186,13 +199,18 @@ def promote(
             hint="promote does not replace approval; submit it so it reaches pending_approval, then use `toolforge approvals`",
         )
     event = registry.transition(record.id, lifecycle.ACTIVE, actor=OPERATOR, reason=text)
-    written = _write_ledger(settings, event, ledger_factory)
+    written = _write_ledger(settings, event, ledger_factory, by=by)
     replaced = tuple(f"{e['tool']}@{e['version']}" for e in event.get("related", []))
     return Promoted(record.label, record.status, replaced, tuple(written))
 
 
 def _write_ledger(
-    settings: Settings, event: dict[str, Any], factory: LedgerFactory | None, what: str = "active"
+    settings: Settings,
+    event: dict[str, Any],
+    factory: LedgerFactory | None,
+    what: str = "active",
+    *,
+    by: operators.Identity | None = None,
 ) -> list[str]:
     """Append a promotion, quarantine or release event, and the deprecation events it caused, to the ledgers of their versions."""
     if factory is None:
@@ -200,9 +218,11 @@ def _write_ledger(
     related = list(event.get("related", []))
     events = [event, *related]
     written: list[str] = []
+    who = _who(by).event_fields()
     try:
         for item in events:
             payload = {key: value for key, value in item.items() if key not in ("type", "related")}
+            payload.update(who)  # the deprecation this caused was done by the same person
             if item is event and related:
                 payload["replaced"] = [f"{e['tool']}@{e['version']}" for e in related]
             path = Path(settings.home) / "ledgers" / f"{item['tool']}@{item['version']}" / LEDGER_FILE
@@ -294,6 +314,7 @@ def quarantine(
     reason: str,
     *,
     ledger_factory: LedgerFactory | None = None,
+    by: operators.Identity | None = None,
 ) -> Moved:
     """Take an active version out of use. Only `active` can be quarantined; the refusal for any other status names the right step."""
     text = _need_reason("quarantine", reason)
@@ -307,7 +328,7 @@ def quarantine(
             else "it is quarantined already",
         )
     event = registry.transition(record.id, lifecycle.QUARANTINED, actor=OPERATOR, reason=text)
-    written = _write_ledger(settings, event, ledger_factory, what="quarantined")
+    written = _write_ledger(settings, event, ledger_factory, what="quarantined", by=by)
     return Moved(record.label, "quarantined", record.status, (), tuple(written))
 
 
@@ -318,6 +339,7 @@ def release(
     reason: str,
     *,
     ledger_factory: LedgerFactory | None = None,
+    by: operators.Identity | None = None,
 ) -> Moved:
     """Put a quarantined version back in use. The operator should have read `release_context` first (the CLI prints it)."""
     text = _need_reason("release", reason)
@@ -335,7 +357,7 @@ def release(
             hint=hints.get(record.status, "release applies to quarantined versions only"),
         )
     event = registry.transition(record.id, lifecycle.ACTIVE, actor=OPERATOR, reason=text)
-    written = _write_ledger(settings, event, ledger_factory, what="active again")
+    written = _write_ledger(settings, event, ledger_factory, what="active again", by=by)
     replaced = tuple(f"{e['tool']}@{e['version']}" for e in event.get("related", []))
     return Moved(record.label, "released", record.status, replaced, tuple(written))
 
@@ -359,6 +381,7 @@ def rollback(
     reason: str,
     *,
     ledger_factory: LedgerFactory | None = None,
+    by: operators.Identity | None = None,
 ) -> Moved:
     """Make a version that was active before active again. See the module docstring for what it refuses."""
     text = _need_reason("rollback", reason)
@@ -414,7 +437,7 @@ def rollback(
                 hint="submit it again as a new version so the operator can approve what it asks for (`toolforge approvals`)",
             )
     event = registry.transition(record.id, lifecycle.ACTIVE, actor=OPERATOR, reason=text)
-    written = _write_ledger(settings, event, ledger_factory, what="active again")
+    written = _write_ledger(settings, event, ledger_factory, what="active again", by=by)
     replaced = tuple(f"{e['tool']}@{e['version']}" for e in event.get("related", []))
     return Moved(record.label, "rolled_back", record.status, replaced, tuple(written))
 
@@ -540,6 +563,7 @@ def decide(
     tool_runner_factory: ToolRunnerFactory | None = None,
     brokers: BrokerLookup | None = None,
     ledger_factory: LedgerFactory | None = None,
+    by: operators.Identity | None = None,
 ) -> Decided:
     """Answer an approval request: `decision` is `approve` or `deny`. See the module docstring for what approving refuses.
 
@@ -574,7 +598,7 @@ def decide(
     if decision == "deny":
         event = approvals.deny(registry, approval_id, record.id, by=OPERATOR, reason=text)
         written = approvals.write_operator_event(
-            settings, ledger_factory, event, {"approval_id": approval_id}
+            settings, ledger_factory, event, {"approval_id": approval_id, **_who(by).event_fields()}
         )
         return Decided(
             record.label,
@@ -611,7 +635,10 @@ def decide(
         why = f"a live example failed: {smoke[-1] if smoke else ''}"
         event = approvals.deny(registry, approval_id, record.id, by=approvals.FORGE, reason=why)
         written = approvals.write_operator_event(
-            settings, ledger_factory, event, {"approval_id": approval_id, "live_smoke": list(smoke)}
+            settings,
+            ledger_factory,
+            event,
+            {"approval_id": approval_id, "live_smoke": list(smoke), **_who(by).event_fields()},
         )
         return Decided(
             record.label,
@@ -626,7 +653,7 @@ def decide(
         registry.decide_approval(approval_id, "approved", decided_by=OPERATOR)
         event = registry.transition(record.id, lifecycle.ACTIVE, actor=OPERATOR, reason=text)
     written_files = _write_ledger(
-        settings, {**event, "approval_id": approval_id}, ledger_factory, what="approved and active"
+        settings, {**event, "approval_id": approval_id}, ledger_factory, what="approved and active", by=by
     )
     replaced = tuple(f"{e['tool']}@{e['version']}" for e in event.get("related", []))
     return Decided(

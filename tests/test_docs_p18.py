@@ -103,7 +103,7 @@ def test_known_limitations_keeps_the_format_the_website_parses() -> None:
         "python only",
         "pixel",
         "cold start",
-        "one operator",
+        "a few operators, one registry",
     )
     titles = " ".join(re.findall(r"^\* \*\*(.+?)\.\*\*", read("docs/KNOWN_LIMITATIONS.md"), re.M)).lower()
     for needle in wanted:

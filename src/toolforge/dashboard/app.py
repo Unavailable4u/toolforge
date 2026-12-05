@@ -5,8 +5,14 @@ CLI uses, and its writes (approve, deny, promote, quarantine, release, rollback,
 (`services.operator_actions`), so the same refusals apply and the same ledger events are written. The MCP server does not import any of
 this and an agent has no route to it.
 
-**Network.** The listener is `127.0.0.1` unless told otherwise, and any other host needs `TOOLFORGE_DASHBOARD_TOKEN` (the process
-refuses to start without it). `NetGuard` (P07) checks `Host` and `Origin` on every request and the bearer token on everything under
+**Who.** (S04) A request is identified by its bearer token: one of the named operators in `$TOOLFORGE_HOME/operators.json`
+(`operators.py`), or the legacy `TOOLFORGE_DASHBOARD_TOKEN`, which is an admin named `legacy` and is deprecated. An `admin` may do everything below.
+A `viewer` may read every page and nothing else: every route that is not a `GET` carries `require_admin`, and
+`tests/test_dashboard_operators.py` enumerates the routes of the application and fails when a mutating one has no such check. The operator's
+name is written to the ledger (`by`) by the functions the writes call. The agent's token (`TOOLFORGE_SERVER_TOKEN`) never opens the dashboard.
+
+**Network.** The listener is `127.0.0.1` unless told otherwise, and any other host needs `TOOLFORGE_DASHBOARD_TOKEN` or at least one
+operator (the process refuses to start without one). `NetGuard` (P07) checks `Host` and `Origin` on every request and the bearer token on everything under
 `/api` and on `/metrics` (P31: Prometheus text, served only when the listener is on loopback and a token is set, `dashboard/metrics.py`); the page itself (`/`, `/static/*`) carries no server data and loads without a token, because a browser cannot attach a bearer
 header to a page load. The routes under `/api` check the token again themselves. There are no cookies: the token travels only in an
 `Authorization` header, so a page on another origin has nothing to ride on, and a state-changing request must also be `application/json`.
@@ -39,13 +45,13 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response, Streami
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from toolforge import __version__, cli_sessions
+from toolforge import __version__, cli_sessions, operators
 from toolforge import cli_run as _cli_run
 from toolforge.config import Settings
 from toolforge.dashboard import metrics, results, views
 from toolforge.dashboard.events import EventFeed
 from toolforge.errors import IllegalTransition, LedgerError, SandboxUnavailable, ToolForgeError
-from toolforge.netguard import NetGuard, bearer_matches, is_loopback, token_text
+from toolforge.netguard import NetGuard, is_loopback, token_text
 from toolforge.registry import Registry
 from toolforge.server.fences import clean_text
 from toolforge.services import approvals, operator_actions
@@ -100,6 +106,45 @@ def _error(status: int, code: str, message: str, hint: str | None = None) -> JSO
     )
 
 
+def authenticate(request: Request) -> operators.Identity:
+    """Who is asking. 401 for a missing, wrong, revoked or agent token; a loopback dashboard with nothing configured is open (`local`)."""
+    auth: operators.Authenticator = request.app.state.authenticator
+    who = auth.identify(request.headers.getlist("authorization"))
+    if who is None:
+        raise StarletteHTTPException(
+            401,
+            {
+                "code": "unauthorized",
+                "message": "a bearer token is required",
+                "hint": "send Authorization: Bearer <your operator token> (made by `toolforge operators add`)",
+            },
+        )
+    return who
+
+
+def require_admin(who: operators.Identity = Depends(authenticate)) -> operators.Identity:  # noqa: B008 (FastAPI reads the sub-dependency from the default)
+    """The role check every route that changes anything carries. A viewer is refused here, before any action function runs."""
+    if not who.is_admin:
+        raise StarletteHTTPException(
+            403,
+            {
+                "code": "read_only_role",
+                "message": f"{who.name} is a viewer: a viewer can read every page and cannot change anything",
+                "hint": "ask an admin, or have one add you with `toolforge operators add NAME --role admin`",
+            },
+        )
+    return who
+
+
+# What `tests/test_dashboard_operators.py` reads off each route to prove that no mutating one lacks a role check.
+authenticate.role_check = "any"  # type: ignore[attr-defined]
+require_admin.role_check = "admin"  # type: ignore[attr-defined]
+
+# One `Depends` object per rule, made once (what ruff's B008 asks for), used as the default of a handler's `who` parameter.
+_READER = Depends(authenticate)
+_ADMIN = Depends(require_admin)
+
+
 def status_for(exc: ToolForgeError) -> int:
     """The HTTP status an operator-action refusal is answered with."""
     if str(exc.code).startswith("unknown_"):
@@ -145,11 +190,18 @@ def build_dashboard(
     owns = registry is None
     reg = registry if registry is not None else Registry.from_settings(settings)
     factory = ledger_factory or _cli_run.make_ledger
-    token = token_text(settings.dashboard_token)
+    store = operators.OperatorStore(settings.home)
+    auth = operators.Authenticator(
+        store,
+        legacy_token=settings.dashboard_token,
+        agent_token=settings.server_token,
+        loopback=is_loopback(settings.dashboard_host),
+    )
     feed = EventFeed(settings, reg)
     runs = Path(runs_dir)
 
     app = FastAPI(title="ToolForge dashboard", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.authenticator = auth
 
     # -- errors, headers --------------------------------------------------------------------------------------------------
 
@@ -191,20 +243,6 @@ def build_dashboard(
 
     # -- auth: checked here as well as by NetGuard ------------------------------------------------------------------------
 
-    def require_token(request: Request) -> None:
-        if token is None:
-            return
-        values = request.headers.getlist("authorization")
-        if len(values) != 1 or not bearer_matches(values[0], token):
-            raise StarletteHTTPException(
-                401,
-                {
-                    "code": "unauthorized",
-                    "message": "a bearer token is required",
-                    "hint": "send Authorization: Bearer <TOOLFORGE_DASHBOARD_TOKEN>",
-                },
-            )
-
     async def require_json(request: Request) -> None:
         """A state-changing request must be JSON. A cross-site form or `text/plain` post is then refused before it reaches a handler."""
         kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -213,8 +251,8 @@ def build_dashboard(
                 415, {"code": "json_required", "message": "send the body as application/json"}
             )
 
-    read = APIRouter(prefix=API, dependencies=[Depends(require_token)])
-    write = APIRouter(prefix=API, dependencies=[Depends(require_token), Depends(require_json)])
+    read = APIRouter(prefix=API, dependencies=[_READER])
+    write = APIRouter(prefix=API, dependencies=[_ADMIN, Depends(require_json)])
 
     def need_version(name: str, version: str) -> Any:
         record = reg.find_version(name, version)
@@ -235,8 +273,12 @@ def build_dashboard(
     # -- read -------------------------------------------------------------------------------------------------------------
 
     @read.get("/meta")
-    def meta() -> dict[str, Any]:
-        return {**views.meta(__version__), "token_required": token is not None}
+    def meta(who: operators.Identity = _READER) -> dict[str, Any]:
+        return {
+            **views.meta(__version__),
+            "token_required": auth.required(),
+            "operator": {"name": who.name, "role": who.role, "claimed": who.claimed},
+        }
 
     @read.get("/tools")
     def tools(
@@ -406,12 +448,12 @@ def build_dashboard(
             return None, exc
 
     @write.post("/approvals/{approval_id}")
-    def decide(approval_id: int, body: DecisionBody) -> dict[str, Any]:
+    def decide(approval_id: int, body: DecisionBody, who: operators.Identity = _ADMIN) -> dict[str, Any]:
         # No tool runner factory: a live example needs a sandbox, and a web request does not start one. decide() then refuses with
         # `smoke_needs_sandbox` for such a version and changes nothing.
         result, warn = run_action(
             lambda: operator_actions.decide(
-                settings, reg, approval_id, body.decision, body.reason, ledger_factory=factory
+                settings, reg, approval_id, body.decision, body.reason, ledger_factory=factory, by=who
             )
         )
         if result is None:
@@ -426,11 +468,13 @@ def build_dashboard(
         )
 
     @write.post("/versions/{name}/{version}/promote")
-    def promote(name: str, version: str, body: ReasonBody) -> dict[str, Any]:
+    def promote(
+        name: str, version: str, body: ReasonBody, who: operators.Identity = _ADMIN
+    ) -> dict[str, Any]:
         need_version(name, version)
         result, warn = run_action(
             lambda: operator_actions.promote(
-                settings, reg, f"{name}@{version}", body.reason, ledger_factory=factory
+                settings, reg, f"{name}@{version}", body.reason, ledger_factory=factory, by=who
             )
         )
         if result is None:
@@ -440,7 +484,7 @@ def build_dashboard(
         )
 
     @write.post("/tools/{name}/quarantine")
-    def quarantine(name: str, body: ReasonBody) -> dict[str, Any]:
+    def quarantine(name: str, body: ReasonBody, who: operators.Identity = _ADMIN) -> dict[str, Any]:
         target = body.version
         if target is None:
             active = reg.active_version(name)
@@ -454,7 +498,7 @@ def build_dashboard(
         need_version(name, target)
         result, warn = run_action(
             lambda: operator_actions.quarantine(
-                settings, reg, f"{name}@{target}", body.reason, ledger_factory=factory
+                settings, reg, f"{name}@{target}", body.reason, ledger_factory=factory, by=who
             )
         )
         if result is None:
@@ -464,7 +508,7 @@ def build_dashboard(
         )
 
     @write.post("/tools/{name}/release")
-    def release(name: str, body: ReasonBody) -> dict[str, Any]:
+    def release(name: str, body: ReasonBody, who: operators.Identity = _ADMIN) -> dict[str, Any]:
         if not body.version:
             raise IllegalTransition(
                 "say which version to release",
@@ -474,7 +518,7 @@ def build_dashboard(
         need_version(name, body.version)
         result, warn = run_action(
             lambda: operator_actions.release(
-                settings, reg, f"{name}@{body.version}", body.reason, ledger_factory=factory
+                settings, reg, f"{name}@{body.version}", body.reason, ledger_factory=factory, by=who
             )
         )
         if result is None:
@@ -484,7 +528,7 @@ def build_dashboard(
         )
 
     @write.post("/tools/{name}/rollback")
-    def rollback(name: str, body: ReasonBody) -> dict[str, Any]:
+    def rollback(name: str, body: ReasonBody, who: operators.Identity = _ADMIN) -> dict[str, Any]:
         if not body.version:
             raise IllegalTransition(
                 "say which version to go back to",
@@ -494,7 +538,7 @@ def build_dashboard(
         need_version(name, body.version)
         result, warn = run_action(
             lambda: operator_actions.rollback(
-                settings, reg, name, body.version or "", body.reason, ledger_factory=factory
+                settings, reg, name, body.version or "", body.reason, ledger_factory=factory, by=who
             )
         )
         if result is None:
@@ -520,14 +564,16 @@ def build_dashboard(
 
     @app.get(METRICS, include_in_schema=False)
     def metrics_page(request: Request) -> Response:
-        require_token(request)  # a wrong or missing token is a 401 whatever else is true
-        if token is None or not is_loopback(settings.dashboard_host):
+        authenticate(
+            request
+        )  # a wrong, revoked or missing token is a 401 whatever else is true; a viewer may read metrics
+        if not auth.required() or not is_loopback(settings.dashboard_host):
             raise StarletteHTTPException(
                 404,
                 {
                     "code": "metrics_disabled",
-                    "message": "metrics are served only on a loopback listener with a dashboard token",
-                    "hint": "bind the dashboard to 127.0.0.1 and set TOOLFORGE_DASHBOARD_TOKEN, then send it as a bearer token",
+                    "message": "metrics are served only on a loopback listener with a dashboard token or an operator",
+                    "hint": "bind the dashboard to 127.0.0.1 and set TOOLFORGE_DASHBOARD_TOKEN or add an operator (`toolforge operators add`), then send the token as a bearer token",
                 },
             )
         return Response(collector.render(), media_type=metrics.CONTENT_TYPE)
@@ -555,12 +601,13 @@ def build_dashboard(
         app,
         bind_host=settings.dashboard_host,
         port=settings.dashboard_port,
-        token=settings.dashboard_token,
         allowed_hosts=settings.dashboard_allowed_hosts,
         allowed_origins=settings.dashboard_allowed_origins,
         token_paths=(API, METRICS),
         env_var="TOOLFORGE_DASHBOARD_TOKEN",
         what="the dashboard",
+        credentials=auth,
+        credentials_hint=" (deprecated: it makes an admin named `legacy`), or add a named operator with `toolforge operators add NAME`",
     )
     return Dashboard(settings, reg, app, guarded, owns)
 
@@ -586,6 +633,7 @@ def describe_listener(settings: Settings) -> str:
     secured = (
         "bearer token required for /api and /metrics"
         if token_text(settings.dashboard_token) is not None
+        or operators.OperatorStore(settings.home).has_credentials()
         else "loopback only, no token"
     )
     where = f"http://{settings.dashboard_host}:{settings.dashboard_port}/"

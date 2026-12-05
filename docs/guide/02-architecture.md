@@ -109,6 +109,10 @@ never written), `model`, `requests`, `tokens_in`, `tokens_out`, `wall_time_ms`.
 `forge.rolled_back`: written by `toolforge rollback` to the restored version's `operator.jsonl`, actor `operator`, with the reason and
 the versions it replaced (each of those hears `forge.deprecated`).
 
+Every event an operator causes (S04: promoted, deprecated, quarantined, released, rolled back, approval granted or denied) also carries `by`
+and `claimed`. `by` is the dashboard operator's name with `claimed: false`, or the operating system user with `claimed: true` for a command-line
+action, which is a label and not proof. The actor stays `operator`; automatic events (`forge` actor) have no `by`.
+
 An automatic quarantine is the existing `forge.quarantined`, actor `forge`, with the failure counts as its reason.
 
 ### Browser plan calls (P14b)

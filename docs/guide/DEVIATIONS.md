@@ -2,6 +2,14 @@
 
 Where reality differed from the guide, newest first: what the guide said, what is true, what was done.
 
+* 2026-12-05 (S04): the guide lists what a viewer cannot do as approve, deny, promote, quarantine, release or roll back. Closing a session is a
+  write too, so it is admin-only; every route that is not a `GET` carries the admin check, and a test enumerates them.
+* 2026-12-05 (S04): the guide does not say what a dashboard with no operators and no legacy token does. It stays open on loopback only (as
+  before), records `by: local` with `claimed: true`, and once the operators file has held any operator (even a revoked one) or is damaged it
+  never opens again, so revoking the last operator cannot expose it. `toolforge operators add` defaults to `--role viewer`, the least one.
+* 2026-12-05 (S04): `NetGuard` gained an optional `credentials` object (`required`, `accepts`, `contains`) beside its single `token`, because the
+  dashboard has many valid tokens. The MCP listener still passes one token. In this FastAPI version `app.routes` holds included routers as wrapper
+  objects, so the route-enumeration test looks inside them (`tests/operators_helpers.py`).
 * 2026-12-04 (S05): `type.text` must be exactly one `{{argument}}`. The guide says text comes "from the plan's arguments only", read here as: a plan
   can type no text of its own, not even around an argument. A browser plan allows literal text; a screen plan does not, so an author can never
   write a command into a program.

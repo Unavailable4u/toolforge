@@ -20,6 +20,7 @@ from toolforge import cli_doctor as doctor_commands
 from toolforge import cli_health as health_commands
 from toolforge import cli_images as images_commands
 from toolforge import cli_ledger as ledger_commands
+from toolforge import cli_operators as operators_commands
 from toolforge import cli_package as package_commands
 from toolforge import cli_promote as promote_commands
 from toolforge import cli_provenance as provenance_commands
@@ -64,6 +65,7 @@ REGISTRARS: list[Callable[[argparse._SubParsersAction], None]] = [
     health_commands.register,
     images_commands.register,
     ledger_commands.register,
+    operators_commands.register,
     package_commands.register,
     promote_commands.register,
     provenance_commands.register,

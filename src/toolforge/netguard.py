@@ -16,6 +16,10 @@ Security properties, each proved in `tests/test_netguard.py` (and, through a rea
   loopback listener through DNS rebinding. Anything else is a bare 403. A request with two `Host` or two `Origin` headers is refused.
 * The token is never logged, never put in a message and never shown by `repr`. A request header that contains it is redacted if it
   is ever logged.
+* A listener may be given `credentials` instead of one token (S04: the dashboard's named operators). The guard then asks the object
+  whether a token is required (`required`) and whether the one presented is good (`accepts`), and everything above holds the same:
+  without one a listener beyond loopback refuses to start, and if the credentials later run out it answers 401 to everything on the
+  token paths rather than opening (fail closed). The MCP listener still passes one token and no credentials.
 
 What this does not do: it does not encrypt (use a TLS-terminating proxy for anything but a trusted network), it does not rate-limit,
 and "loopback" means the address, not the user: any local process can connect to a loopback listener.
@@ -27,7 +31,7 @@ import hmac
 import ipaddress
 import logging
 from collections.abc import Iterable, Sequence
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 from toolforge.errors import ConfigError
@@ -103,6 +107,45 @@ def bearer_matches(authorization: str | None, token: str) -> bool:
     if scheme.lower() != "bearer":
         return False
     return hmac.compare_digest(presented.strip().encode("utf-8"), token.encode("utf-8"))
+
+
+def bearer_value(authorization: str | None) -> str | None:
+    """The token in `Authorization: Bearer <token>`, or None when the header is not a bearer one or holds nothing."""
+    if not authorization:
+        return None
+    scheme, _, presented = authorization.strip().partition(" ")
+    if scheme.lower() != "bearer":
+        return None
+    return presented.strip() or None
+
+
+class Credentials(Protocol):
+    """What a listener with more than one valid token asks of its owner (S04). Implemented by `operators.Authenticator`."""
+
+    def required(self) -> bool:
+        """Is a token required right now? False only when nothing is configured (a loopback listener is then open)."""
+        ...
+
+    def accepts(self, presented: str) -> bool:
+        """Is this bearer token one of the valid ones? Must compare in constant time and never raise for odd input."""
+        ...
+
+    def contains(self, text: str) -> bool:
+        """Does this text hold a credential? Used only to redact a header value before it is logged."""
+        ...
+
+
+def require_credentials(
+    host: str, credentials: Credentials, *, env_var: str, what: str = "the server", alternative: str = ""
+) -> None:
+    """`require_token` for a listener with `credentials`: beyond loopback, something must be configured. Names the variable, never a value."""
+    if is_loopback(host) or credentials.required():
+        return
+    shown = host if host.strip() else "(all interfaces)"
+    raise ConfigError(
+        f"{what} would listen on {shown}, which is not a loopback address, and no token is set",
+        hint=f"set {env_var} to a long random value{alternative} (clients send it as `Authorization: Bearer <token>`), or bind to 127.0.0.1",
+    )
 
 
 def host_header_values(bind_host: str, port: int, extra: Iterable[str] = ()) -> frozenset[str]:
@@ -181,9 +224,13 @@ class NetGuard:
         token_paths: Iterable[str] | None = None,
         env_var: str = "TOOLFORGE_SERVER_TOKEN",
         what: str = "the server",
+        credentials: Credentials | None = None,
+        credentials_hint: str = "",
     ) -> None:
         self._app = app
-        self._token = token_text(token)
+        self._credentials = credentials
+        self._loopback = is_loopback(bind_host)
+        self._token = token_text(token) if credentials is None else None
         # An empty list, or one holding only "/", names no path: that must not switch the check off, so it means every path.
         self._token_paths = (
             tuple(str(p).rstrip("/") for p in token_paths if str(p).strip("/"))
@@ -196,13 +243,32 @@ class NetGuard:
         )
         # `TOOLFORGE_DASHBOARD_TOKEN` -> `TOOLFORGE_DASHBOARD_ALLOWED_*`: the log line names the settings of the listener that refused.
         self._allowed_setting = env_var.removesuffix("_TOKEN") + "_ALLOWED_*"
-        require_token(bind_host, self._token, env_var=env_var, what=what)
+        if credentials is None:
+            require_token(bind_host, self._token, env_var=env_var, what=what)
+        else:
+            require_credentials(
+                bind_host, credentials, env_var=env_var, what=what, alternative=credentials_hint
+            )
 
     def __repr__(self) -> str:
+        if self._credentials is not None:
+            return f"NetGuard(hosts={sorted(self._hosts)!r}, credentials={'required' if self._credentials.required() else 'none'})"
         return f"NetGuard(hosts={sorted(self._hosts)!r}, token={'set' if self._token else 'none'})"
 
+    def _token_wanted(self) -> bool:
+        """Is a token asked for at all? With `credentials`, yes whenever any exist, and always off loopback (so an emptied store fails closed)."""
+        if self._credentials is not None:
+            return self._credentials.required() or not self._loopback
+        return self._token is not None
+
+    def _bearer_ok(self, authorization: str) -> bool:
+        if self._credentials is not None:
+            presented = bearer_value(authorization)
+            return presented is not None and self._credentials.accepts(presented)
+        return bearer_matches(authorization, self._token or "")
+
     def _needs_token(self, path: str | None) -> bool:
-        if self._token is None:
+        if not self._token_wanted():
             return False
         if self._token_paths is None or path is None:
             return True
@@ -222,7 +288,7 @@ class NetGuard:
             return 403
         if self._needs_token(path):
             authorization = _values(headers, b"authorization")
-            if len(authorization) != 1 or not bearer_matches(authorization[0], self._token or ""):
+            if len(authorization) != 1 or not self._bearer_ok(authorization[0]):
                 log.warning("refused a request: missing or wrong bearer token")
                 return 401
         return None
@@ -237,7 +303,9 @@ class NetGuard:
         )
 
     def _shown(self, value: str) -> str:
-        if self._token and self._token in value:
+        if (self._token and self._token in value) or (
+            self._credentials is not None and self._credentials.contains(value)
+        ):
             return "[redacted]"
         return repr(value[:_LOG_CHARS])
 
@@ -263,11 +331,14 @@ class NetGuard:
 
 __all__ = [
     "LOOPBACK_HOST_HEADERS",
+    "Credentials",
     "NetGuard",
     "bearer_matches",
+    "bearer_value",
     "host_header_values",
     "is_loopback",
     "origin_allowed",
+    "require_credentials",
     "require_token",
     "token_text",
 ]

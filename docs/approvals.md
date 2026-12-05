@@ -39,7 +39,9 @@ toolforge approvals deny <id> --reason "<why>"
 
 The same document is written to `$TOOLFORGE_HOME/approvals/<id>.json` for other tools to read. The registry holds the state; the file
 holds what was asked and never changes. Every decision goes to the version's `ledgers/<tool>@<version>/operator.jsonl`
-(`forge.approval.granted` with your reason, or `forge.approval.denied`).
+(`forge.approval.granted` with your reason, or `forge.approval.denied`), with `by` (who decided) and `claimed`. On the dashboard `by` is the
+operator's name, proved by their token, and only an `admin` can decide; a `viewer` is refused. On the command line `by` is the operating system
+user and `claimed` is `true`: a label, not proof (see [dashboard](dashboard.md#operators-and-roles)).
 
 Approving refuses, in this order: no reason; a request already decided or timed out; a version that is no longer `pending_approval` or
 whose `code_sha` differs from the one in the request; a package that was never built or whose G1 to G4 did not pass; a secret with no broker
