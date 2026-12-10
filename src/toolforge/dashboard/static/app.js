@@ -475,5 +475,29 @@
     }
   }
   window.addEventListener('hashchange', route);
+  function initTheme() {
+    const toggle = document.getElementById('theme-toggle');
+    const root = document.documentElement;
+    const key = 'toolforge.dashboard.theme';
+    let saved = null;
+    try { saved = window.sessionStorage.getItem(key); } catch (e) { saved = null; }
+    const theme = saved === 'midnight' || saved === 'paper' ? saved : (root.dataset.theme || 'paper');
+    root.dataset.theme = theme;
+    const sync = () => {
+      if (!toggle) return;
+      const dark = root.dataset.theme === 'midnight';
+      toggle.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
+      toggle.setAttribute('aria-pressed', dark ? 'true' : 'false');
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', dark ? '#0a0a0c' : '#f2f0eb');
+    };
+    sync();
+    if (toggle) toggle.addEventListener('click', () => {
+      root.dataset.theme = root.dataset.theme === 'midnight' ? 'paper' : 'midnight';
+      try { window.sessionStorage.setItem(key, root.dataset.theme); } catch (e) { /* ignore */ }
+      sync();
+    });
+  }
+  initTheme();
   api('/meta').then((m) => { document.getElementById('version').textContent = 'v' + m.toolforge_version; }).catch(() => {}).finally(route);
 })();
